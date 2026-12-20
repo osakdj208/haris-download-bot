@@ -151,7 +151,7 @@ class TestBotFlow(unittest.TestCase):
         datas = [b["callback_data"] for b in buttons]
         self.assertIn("dl:sid1:q1", datas)        # lower quality
         self.assertIn("dl:sid1:comp49", datas)    # smart compress
-        self.assertIn("أكبر من حدّ إرسال", self.bot.sent_texts()[-1])
+        self.assertIn("أكبر من حدّ الإرسال", self.bot.sent_texts()[-1])
 
     def test_cache_hit_resends_instantly(self):
         session = make_session(self.bot)
@@ -180,11 +180,11 @@ class TestBotFlow(unittest.TestCase):
         self.bot.handle_message({
             "chat": {"id": 10, "type": "private"},
             "from": {"id": 42}, "text": "/stats", "message_id": 1})
-        self.assertIn("للأدمن فقط", self.bot.sent_texts()[-1])
+        self.assertIn("إحصاءاتي", self.bot.sent_texts()[-1])
         self.bot.handle_message({
             "chat": {"id": 10, "type": "private"},
             "from": {"id": 999}, "text": "/stats", "message_id": 2})
-        self.assertIn("إحصاءات", self.bot.sent_texts()[-1])
+        self.assertIn("إحصاءات بوت التنزيل", self.bot.sent_texts()[-1])
 
     def test_daily_limit(self):
         for _ in range(bot_mod.DAILY_MAX):
@@ -217,6 +217,63 @@ class TestBotFlow(unittest.TestCase):
             "text": "https://evil.example.com/video",
             "message_id": 1})
         self.assertIn("خارج المنصات", self.bot.sent_texts()[-1])
+
+    def test_main_menu_grid_and_sections(self):
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42}, "text": "/start", "message_id": 1})
+        self.assertIn("╔", self.bot.sent_texts()[-1])
+        markup = self.bot.calls[-1][1]["reply_markup"]
+        rows = markup["inline_keyboard"]
+        self.assertTrue(all(len(r) == 2 for r in rows))
+        datas = [b["callback_data"] for r in rows for b in r]
+        for needle in ("menu:video", "menu:audio", "menu:album",
+                       "menu:subs", "menu:platforms", "menu:help",
+                       "menu:stats", "menu:limits"):
+            self.assertIn(needle, datas)
+        # section card with back/home, then home again
+        self.bot.handle_callback(callback("menu:platforms"))
+        edited = [p for m, p in self.bot.calls
+                  if m == "editMessageText"][-1]
+        self.assertIn("المنصات المدعومة", edited["text"])
+        datas = [b["callback_data"]
+                 for r in edited["reply_markup"]["inline_keyboard"]
+                 for b in r]
+        self.assertIn("menu:home", datas)
+        self.bot.handle_callback(callback("menu:home"))
+        edited = [p for m, p in self.bot.calls
+                  if m == "editMessageText"][-1]
+        self.assertIn("بوت هاريس للتنزيل", edited["text"])
+
+    def test_progress_bar_and_card_grid(self):
+        self.assertEqual(bot_mod.progress_bar(0).count("█"), 0)
+        self.assertIn("50%", bot_mod.progress_bar(50))
+        self.assertEqual(bot_mod.progress_bar(100).count("░"), 0)
+        self.assertIn("100%", bot_mod.progress_bar(250))
+        session = make_session(self.bot)
+        text, markup = self.bot.options_card("sid1", session)
+        self.assertIn("بطاقة التنزيل", text)
+        self.assertTrue(all(len(r) <= 2
+                            for r in markup["inline_keyboard"]))
+        datas = [b["callback_data"]
+                 for r in markup["inline_keyboard"] for b in r]
+        self.assertIn("menu:home", datas)
+        self.assertIn("dl:sid1:close", datas)
+
+    def test_close_and_retry_callbacks(self):
+        make_session(self.bot)
+        self.bot.handle_callback(callback("dl:sid1:close"))
+        self.assertNotIn("sid1", self.bot.sessions)
+        make_session(self.bot)
+        self.bot.pending_retry["sid1"] = {"kind": "video",
+                                          "height": 720}
+        enqueued = []
+        self.bot.enqueue_download = \
+            lambda *a, **k: enqueued.append((a, k))
+        self.bot.handle_callback(callback("retry:sid1", user_id=777))
+        self.assertEqual(enqueued, [])
+        self.bot.handle_callback(callback("retry:sid1"))
+        self.assertEqual(len(enqueued), 1)
 
 
 if __name__ == "__main__":
