@@ -30,14 +30,16 @@ import downloader as dl
 SESSION_TTL = 1800
 DAILY_MAX = int(os.environ.get("DOWNLOAD_DAILY_MAX", "50"))
 
-FRAME_TOP = "╔══════════════════════╗"
-FRAME_BOT = "╚══════════════════════╝"
-DIVIDER = "─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─"
+# RTL-safe card decoration: short symmetric rules only. Drawn box frames
+# break apart in Telegram's Arabic RTL rendering, so cards use a
+# symmetric ornament line above and below the title instead.
+CARD_RULE = "─ ✦ ─ ✦ ─ ✦ ─"
+DIVIDER = "· · · ✦ · · ·"
 
 START_TEXT = (
-    f"{FRAME_TOP}\n"
-    "   📥  بوت هاريس للتنزيل  📥\n"
-    f"{FRAME_BOT}\n\n"
+    f"{CARD_RULE}\n"
+    "📥  بوت هاريس للتنزيل  📥\n"
+    f"{CARD_RULE}\n\n"
     "✨ أهلًا بك! الصق رابطًا عامًا واحدًا، وسأعرض لك بطاقة "
     "أنيقة بالجودات والأحجام الحقيقية قبل أي تنزيل.\n\n"
     "🎬 فيديو  ·  🎵 صوت  ·  🧩 ألبوم  ·  💬 ترجمة\n"
@@ -53,9 +55,9 @@ START_TEXT = (
     "👇 اختر من القائمة أو الصق الرابط مباشرة:")
 
 HELP_TEXT = (
-    f"{FRAME_TOP}\n"
-    "   ❓  كيف يعمل البوت؟  ❓\n"
-    f"{FRAME_BOT}\n\n"
+    f"{CARD_RULE}\n"
+    "❓  كيف يعمل البوت؟  ❓\n"
+    f"{CARD_RULE}\n\n"
     "1️⃣ الصق رابط منشور عام (لا يحتاج أمرًا).\n"
     "2️⃣ أفحصه وأعرض بطاقة: العنوان، القناة، المدة، "
     "الجودات بأحجامها الحقيقية.\n"
@@ -87,7 +89,7 @@ def progress_bar(percent, width=14):
 
 def card(title, lines):
     body = "\n".join(lines)
-    return f"{FRAME_TOP}\n   {title}\n{FRAME_BOT}\n\n{body}"
+    return f"{CARD_RULE}\n{title}\n{CARD_RULE}\n\n{body}"
 
 
 def kb(rows):
