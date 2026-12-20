@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: haris-download-bot
+    plan: free
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      # يضعه محمد بيده في لوحة Render — لا يُكتب هنا ولا في المحادثة.
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: DOWNLOAD_ENABLED
+        value: "1"
+      - key: DOWNLOAD_PARALLEL
+        value: "3"
+      - key: DOWNLOAD_DAILY_MAX
+        value: "50"
+      - key: DATA_DIR
+        value: /srv/data
