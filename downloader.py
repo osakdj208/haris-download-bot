@@ -171,11 +171,150 @@ def validate_url(raw):
                 clean = urllib.parse.urlunparse(
                     ("https", host, parts.path or "/",
                      "", parts.query, ""))
-                return {"url": clean, "platform": platform,
+                link = {"url": clean, "platform": platform,
                         "platform_ar": label, "host": host}
+                link.update(classify_link(clean, platform, host))
+                return link
     raise LinkRefused(
         f"المضيف «{host}» خارج المنصات المدعومة. أدعم الروابط العامة "
         f"من: {PLATFORM_LIST_AR} — فقط.")
+
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _clean_username(raw):
+    name = urllib.parse.unquote(raw or "").lstrip("@").strip("/")
+    return name if _USERNAME_RE.match(name) else None
+
+
+def classify_link(url, platform, host=""):
+    """Detect content kind + account from the URL itself (no network).
+
+    Returns {kind, kind_ar, username, account_url}. kind is one of
+    story/highlight/reel/post/album/video/audio/profile/playlist/live/
+    clip/track/other. username/account_url are None when the URL does
+    not carry them — never invented."""
+    parts = urllib.parse.urlparse(url)
+    segs = [urllib.parse.unquote(x) for x in parts.path.split("/") if x]
+    low = [x.lower() for x in segs]
+    kind, kind_ar, username, account_url = "other", "محتوى", None, None
+
+    def set_user(name, base):
+        nonlocal username, account_url
+        username = _clean_username(name)
+        if username:
+            account_url = base.format(u=username)
+
+    if platform == "instagram":
+        if low[:1] == ["stories"]:
+            if low[1:2] == ["highlights"]:
+                kind, kind_ar = "highlight", "هايلايت"
+            else:
+                kind, kind_ar = "story", "ستوري"
+                if len(segs) > 1:
+                    set_user(segs[1], "https://www.instagram.com/{u}/")
+        elif low[:1] in (["reel"], ["reels"]):
+            kind, kind_ar = "reel", "ريلز"
+        elif low[:1] == ["p"]:
+            kind, kind_ar = "post", "منشور"
+        elif low[:1] == ["tv"]:
+            kind, kind_ar = "video", "فيديو"
+        elif segs and low[0] not in ("explore", "accounts", "direct",
+                                     "about", "developer"):
+            kind, kind_ar = "profile", "حساب"
+            set_user(segs[0], "https://www.instagram.com/{u}/")
+    elif platform == "tiktok":
+        if segs and segs[0].startswith("@"):
+            set_user(segs[0], "https://www.tiktok.com/@{u}")
+            if low[1:2] == ["video"]:
+                kind, kind_ar = "video", "فيديو"
+            elif low[1:2] == ["photo"]:
+                kind, kind_ar = "album", "ألبوم صور"
+            else:
+                kind, kind_ar = "profile", "حساب"
+        else:
+            kind, kind_ar = "video", "فيديو"
+    elif platform == "youtube":
+        if host == "youtu.be" or low[:1] == ["watch"] or \
+                low[:1] == ["clip"]:
+            kind, kind_ar = "video", "فيديو"
+        elif low[:1] == ["shorts"]:
+            kind, kind_ar = "reel", "شورتس"
+        elif low[:1] == ["live"]:
+            kind, kind_ar = "live", "بث مباشر"
+        elif low[:1] == ["playlist"]:
+            kind, kind_ar = "playlist", "قائمة تشغيل"
+        elif segs and segs[0].startswith("@"):
+            kind, kind_ar = "profile", "قناة"
+            set_user(segs[0], "https://www.youtube.com/@{u}")
+        elif low[:1] in (["channel"], ["c"], ["user"]):
+            kind, kind_ar = "profile", "قناة"
+            if len(segs) > 1 and low[0] != "channel":
+                set_user(segs[1], "https://www.youtube.com/@{u}")
+    elif platform == "x":
+        if len(segs) >= 3 and low[1] == "status":
+            kind, kind_ar = "post", "منشور"
+            set_user(segs[0], "https://x.com/{u}")
+        elif segs and low[0] not in ("home", "explore", "search",
+                                     "notifications", "messages",
+                                     "i", "settings", "compose"):
+            kind, kind_ar = "profile", "حساب"
+            set_user(segs[0], "https://x.com/{u}")
+    elif platform == "facebook":
+        if low[:1] in (["reel"], ["reels"]):
+            kind, kind_ar = "reel", "ريلز"
+        elif low[:1] in (["watch"], ["videos"], ["video.php"]) or \
+                "videos" in low or host == "fb.watch":
+            kind, kind_ar = "video", "فيديو"
+        elif low[:1] in (["photo"], ["photos"], ["story.php"],
+                         ["permalink.php"]):
+            kind, kind_ar = "post", "منشور"
+        elif segs and low[0] not in ("groups", "events", "marketplace",
+                                     "gaming", "watch", "login"):
+            kind, kind_ar = "profile", "صفحة/حساب"
+            set_user(segs[0], "https://www.facebook.com/{u}")
+            if "videos" in low:
+                kind, kind_ar = "video", "فيديو"
+    elif platform == "vimeo":
+        kind, kind_ar = "video", "فيديو"
+    elif platform == "dailymotion":
+        kind, kind_ar = "video", "فيديو"
+    elif platform == "soundcloud":
+        if segs and low[0] not in ("discover", "upload", "you",
+                                   "search", "settings", "pages",
+                                   "people", "stream"):
+            set_user(segs[0], "https://soundcloud.com/{u}")
+            if low[1:2] == ["sets"]:
+                kind, kind_ar = "album", "ألبوم صوتي"
+            elif len(segs) > 1:
+                kind, kind_ar = "audio", "صوت"
+            else:
+                kind, kind_ar = "profile", "حساب"
+    elif platform == "twitch":
+        if host.startswith("clips.") or "clip" in low:
+            kind, kind_ar = "clip", "مقطع"
+            if segs and not host.startswith("clips."):
+                set_user(segs[0], "https://www.twitch.tv/{u}")
+        elif low[:1] == ["videos"]:
+            kind, kind_ar = "video", "فيديو"
+        elif segs and low[0] not in ("directory", "settings",
+                                     "subscriptions", "wallet"):
+            kind, kind_ar = "profile", "قناة"
+            set_user(segs[0], "https://www.twitch.tv/{u}")
+    elif platform == "reddit":
+        if low[:1] == ["r"] and len(segs) > 1:
+            username = "r/" + segs[1]
+            account_url = f"https://www.reddit.com/r/{segs[1]}/"
+            kind, kind_ar = ("post", "منشور") if "comments" in low \
+                else ("profile", "مجتمع")
+        elif low[:1] in (["user"], ["u"]) and len(segs) > 1:
+            kind, kind_ar = "profile", "حساب"
+            set_user(segs[1], "https://www.reddit.com/user/{u}/")
+        else:
+            kind, kind_ar = "post", "منشور"
+    return {"kind": kind, "kind_ar": kind_ar,
+            "username": username, "account_url": account_url}
 
 
 _TRACKING_PARAMS = {
