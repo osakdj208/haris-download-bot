@@ -368,3 +368,68 @@ class TestBotFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSelftestAndWebhook(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.bot = FakeBot(self.td.name, admin_id=964567764)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_selftest_admin_immediate_reply_and_progress(self):
+        import time as _time
+        original = dl.selftest
+
+        def fake_selftest(progress=None, per_case_timeout=90):
+            entry = {"platform": "tiktok", "probe": "fail",
+                     "error": "boom"}
+            if progress:
+                progress(0, 1, "tiktok", None)
+                progress(0, 1, "tiktok", entry)
+            return {"yt_dlp": "test", "results": [entry]}
+
+        dl.selftest = fake_selftest
+        try:
+            self.bot.handle_message({
+                "chat": {"id": 10, "type": "private"},
+                "from": {"id": 964567764}, "text": "/selftest",
+                "message_id": 1})
+            _time.sleep(0.3)
+        finally:
+            dl.selftest = original
+        texts = self.bot.sent_texts()
+        self.assertTrue(any("جارٍ الفحص" in t for t in texts))
+        edits = [p.get("text", "") for m, p in self.bot.calls
+                 if m == "editMessageText"]
+        self.assertTrue(any("جارٍ فحص tiktok" in t for t in edits))
+        self.assertTrue(any("نتيجة الفحص الذاتي" in t and
+                            "❌ tiktok" in t for t in edits))
+
+    def test_selftest_non_admin_refused(self):
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42}, "text": "/selftest",
+            "message_id": 1})
+        self.assertTrue(any("للأدمن فقط" in t
+                            for t in self.bot.sent_texts()))
+
+    def test_selftest_case_timeout_and_progress(self):
+        import time as _time
+        original_cases = dl._SELFTEST_CASES
+        original_case = dl._selftest_case
+        dl._SELFTEST_CASES = [("slow", "https://example.invalid/")]
+        dl._selftest_case = lambda p, u: _time.sleep(2)
+        dl._selftest_cache.update(at=0.0, result=None)
+        events = []
+        try:
+            result = dl.selftest(
+                progress=lambda i, t, p, e: events.append((p, e)),
+                per_case_timeout=0.2)
+        finally:
+            dl._SELFTEST_CASES = original_cases
+            dl._selftest_case = original_case
+            dl._selftest_cache.update(at=0.0, result=None)
+        self.assertEqual(result["results"][0]["probe"], "timeout")
+        self.assertEqual(len(events), 2)
