@@ -452,8 +452,15 @@ def _ydl_opts(platform, extra=None):
         "noprogress": True,
         "noplaylist": True,
         "socket_timeout": 30,
-        "retries": 3,
-        "fragment_retries": 3,
+        "retries": 5,
+        "fragment_retries": 5,
+        "extractor_retries": 3,
+        "http_headers": {
+            "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/131.0.0.0 Safari/537.36"),
+            "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+        },
         "concurrent_fragment_downloads": 4,
         "restrictfilenames": True,
         "windowsfilenames": True,
@@ -574,18 +581,52 @@ def normalize_info(info, url):
     }
 
 
+def _attempt_opts(platform, extra=None):
+    """Ordered yt-dlp option variants for public extraction.
+
+    Datacenter IPs get challenged differently per platform/client, so
+    a failed attempt falls through to the next public variant:
+    TLS impersonation targets for social platforms, alternate
+    YouTube player clients (mweb/android_vr/ios/tv_embedded).
+    No variant carries cookies or any credential."""
+    base = _ydl_opts(platform, extra)
+    variants = [base]
+    if platform == "youtube":
+        for client in ("mweb", "android_vr", "ios", "tv_embedded"):
+            variant = dict(base)
+            variant["extractor_args"] = {
+                "youtube": {"player_client": [client]}}
+            variants.append(variant)
+    else:
+        try:
+            from yt_dlp.networking.impersonate import ImpersonateTarget
+            for target in ("safari", "firefox"):
+                variant = dict(base)
+                variant["impersonate"] = ImpersonateTarget.from_str(target)
+                variants.append(variant)
+        except Exception:
+            pass
+        plain = dict(base)
+        plain.pop("impersonate", None)
+        variants.append(plain)
+    return variants
+
+
 def probe(url, platform):
     """Metadata only (no download). Returns normalize_info() dict with
     real format data for the quality buttons. Raises LinkRefused."""
     import yt_dlp
-    try:
-        with yt_dlp.YoutubeDL(_ydl_opts(platform)) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except LinkRefused:
-        raise
-    except Exception as exc:
+    info, last_exc = None, None
+    for opts in _attempt_opts(platform):
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+            break
+        except Exception as exc:  # try next public variant
+            last_exc = exc
+    if info is None:
         raise LinkRefused(friendly_error(
-            exc, PLATFORMS[platform][0])) from exc
+            last_exc, PLATFORMS[platform][0])) from last_exc
     try:
         return normalize_info(info, url)
     except LinkRefused as exc:
@@ -753,21 +794,24 @@ def _progress_guard(cancel_event, deadline, progress_cb):
 def _run_ydl(url, platform, opts, cancel_event=None, progress_cb=None):
     import yt_dlp
     deadline = time.time() + JOB_TIMEOUT_S
-    opts = dict(opts)
-    opts["progress_hooks"] = [
-        _progress_guard(cancel_event, deadline, progress_cb)]
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            return ydl.extract_info(url, download=True)
-    except JobCancelled:
-        raise
-    except LinkRefused:
-        raise
-    except Exception as exc:
-        if cancel_event is not None and cancel_event.is_set():
-            raise JobCancelled() from exc
-        raise LinkRefused(friendly_error(
-            exc, PLATFORMS[platform][0])) from exc
+    extra = {k: v for k, v in opts.items()
+             if k not in ("impersonate", "extractor_args")}
+    last_exc = None
+    for variant in _attempt_opts(platform, extra):
+        variant = dict(variant)
+        variant["progress_hooks"] = [
+            _progress_guard(cancel_event, deadline, progress_cb)]
+        try:
+            with yt_dlp.YoutubeDL(variant) as ydl:
+                return ydl.extract_info(url, download=True)
+        except (JobCancelled, LinkRefused):
+            raise
+        except Exception as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise JobCancelled() from exc
+            last_exc = exc
+    raise LinkRefused(friendly_error(
+        last_exc, PLATFORMS[platform][0])) from last_exc
 
 
 def _work_files(workdir):
@@ -1547,6 +1591,8 @@ def build_caption(meta, platform_ar, clip=None, extra=None):
         bits.append(f"👤 {meta['uploader'][:60]}")
     if meta.get("duration"):
         bits.append(f"⏱️ {fmt_duration(meta['duration'])}")
+    if meta.get("width") and meta.get("height"):
+        bits.append(f"🎬 {meta['width']}×{meta['height']}")
     if meta.get("size"):
         bits.append(f"📦 {fmt_size(meta['size'])}")
     if meta.get("count"):
@@ -1566,3 +1612,60 @@ def make_workdir():
 def cleanup_workdir(path):
     if path:
         shutil.rmtree(path, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- selftest
+_SELFTEST_CASES = [
+    ("instagram", "https://www.instagram.com/reel/De2t82PPyx9/"),
+    ("instagram", "https://www.instagram.com/stories/x28_w/"),
+    ("tiktok",
+     "https://www.tiktok.com/@official_nct/video/7707217059339750677"),
+    ("youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+]
+_selftest_cache = {"at": 0.0, "result": None}
+_selftest_lock = threading.Lock()
+
+
+def selftest():
+    """Fixed public-link proof from THIS host's network: probe +
+    real download of the best fitting quality per platform.
+    Cached 6h, single-flight, no user input, no credentials."""
+    with _selftest_lock:
+        now = time.time()
+        if _selftest_cache["result"] and \
+                now - _selftest_cache["at"] < 6 * 3600:
+            return _selftest_cache["result"]
+        import yt_dlp
+        results = []
+        for platform, url in _SELFTEST_CASES:
+            entry = {"platform": platform, "url": url}
+            try:
+                info = probe(url, platform)
+                options = quality_options(info)
+                entry.update(
+                    probe="ok", title=info["title"][:80],
+                    duration=info["duration"],
+                    options=[{k: o[k] for k in
+                              ("width", "height", "size", "fits")}
+                             for o in options])
+                best = best_fitting_option(options)
+                if best:
+                    with tempfile.TemporaryDirectory() as td:
+                        path, meta = download_media(
+                            url, platform,
+                            {"kind": "video", "height": best["height"],
+                             "duration": info["duration"]}, td)
+                        entry.update(
+                            download="ok",
+                            file_bytes=os.path.getsize(path),
+                            width=meta.get("width"),
+                            height=meta.get("height"))
+                else:
+                    entry["download"] = "no fitting option"
+            except Exception as exc:
+                entry.update(probe="fail", error=str(exc)[:300])
+            results.append(entry)
+        result = {"yt_dlp": yt_dlp.version.__version__,
+                  "at": int(now), "results": results}
+        _selftest_cache.update(at=now, result=result)
+        return result
