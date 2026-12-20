@@ -1626,10 +1626,43 @@ _selftest_cache = {"at": 0.0, "result": None}
 _selftest_lock = threading.Lock()
 
 
-def selftest():
+def _selftest_case(platform, url):
+    entry = {"platform": platform, "url": url}
+    try:
+        info = probe(url, platform)
+        options = quality_options(info)
+        entry.update(
+            probe="ok", title=info["title"][:80],
+            duration=info["duration"],
+            options=[{k: o[k] for k in
+                      ("width", "height", "size", "fits")}
+                     for o in options])
+        best = best_fitting_option(options)
+        if best:
+            with tempfile.TemporaryDirectory() as td:
+                path, meta = download_media(
+                    url, platform,
+                    {"kind": "video", "height": best["height"],
+                     "duration": info["duration"]}, td)
+                entry.update(
+                    download="ok",
+                    file_bytes=os.path.getsize(path),
+                    width=meta.get("width"),
+                    height=meta.get("height"))
+        else:
+            entry["download"] = "no fitting option"
+    except Exception as exc:
+        entry.update(probe="fail", error=str(exc)[:300])
+    return entry
+
+
+def selftest(progress=None, per_case_timeout=90):
     """Fixed public-link proof from THIS host's network: probe +
     real download of the best fitting quality per platform.
-    Cached 6h, single-flight, no user input, no credentials."""
+    Cached 6h, single-flight, no user input, no credentials.
+    progress(index, total, platform, entry_or_None) fires before
+    and after every case; a case that exceeds per_case_timeout is
+    reported as timed out instead of hanging the whole command."""
     with _selftest_lock:
         now = time.time()
         if _selftest_cache["result"] and \
@@ -1637,34 +1670,29 @@ def selftest():
             return _selftest_cache["result"]
         import yt_dlp
         results = []
-        for platform, url in _SELFTEST_CASES:
-            entry = {"platform": platform, "url": url}
-            try:
-                info = probe(url, platform)
-                options = quality_options(info)
-                entry.update(
-                    probe="ok", title=info["title"][:80],
-                    duration=info["duration"],
-                    options=[{k: o[k] for k in
-                              ("width", "height", "size", "fits")}
-                             for o in options])
-                best = best_fitting_option(options)
-                if best:
-                    with tempfile.TemporaryDirectory() as td:
-                        path, meta = download_media(
-                            url, platform,
-                            {"kind": "video", "height": best["height"],
-                             "duration": info["duration"]}, td)
-                        entry.update(
-                            download="ok",
-                            file_bytes=os.path.getsize(path),
-                            width=meta.get("width"),
-                            height=meta.get("height"))
-                else:
-                    entry["download"] = "no fitting option"
-            except Exception as exc:
-                entry.update(probe="fail", error=str(exc)[:300])
+        total = len(_SELFTEST_CASES)
+        for index, (platform, url) in enumerate(_SELFTEST_CASES):
+            if progress:
+                progress(index, total, platform, None)
+            box = {}
+
+            def run():
+                box["entry"] = _selftest_case(platform, url)
+
+            worker = threading.Thread(target=run, daemon=True)
+            worker.start()
+            worker.join(per_case_timeout)
+            if worker.is_alive():
+                entry = {"platform": platform, "url": url,
+                         "probe": "timeout",
+                         "error": f"تجاوز مهلة {per_case_timeout} ثانية"}
+            else:
+                entry = box.get("entry") or {
+                    "platform": platform, "url": url,
+                    "probe": "fail", "error": "no result"}
             results.append(entry)
+            if progress:
+                progress(index, total, platform, entry)
         result = {"yt_dlp": yt_dlp.version.__version__,
                   "at": int(now), "results": results}
         _selftest_cache.update(at=now, result=result)
