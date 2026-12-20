@@ -416,24 +416,25 @@ class HarisDownloadBot:
         done = []
 
         def entry_line(entry):
+            label = entry.get("label") or entry["platform"]
             if entry.get("download") == "ok":
-                return (f"✅ {entry['platform']}: نزّل "
-                        f"{entry['width']}×{entry['height']} · "
+                return (f"✅ {label}: نزّل وأُرسل إليك "
+                        f"{dl.dims_text(entry)} · "
                         f"{dl.fmt_size(entry['file_bytes'])}")
             if entry.get("probe") == "ok":
-                return (f"⚠️ {entry['platform']}: فحص ناجح، "
+                return (f"⚠️ {label}: فحص ناجح، "
                         f"تنزيل: {entry.get('download')}")
-            return (f"❌ {entry['platform']}: "
+            return (f"❌ {label}: "
                     f"{entry.get('error', '')[:160]}")
 
-        def progress(index, total, platform, entry):
+        def progress(index, total, label, entry):
             if entry is not None:
                 done.append(entry_line(entry))
                 text = card("🧪 الفحص الذاتي", done + [
                     "", f"⏳ اكتمل {len(done)} من {total}…"])
             else:
                 text = card("🧪 الفحص الذاتي", done + [
-                    "", f"⏳ جارٍ فحص {platform} "
+                    "", f"⏳ جارٍ فحص {label} "
                     f"({index + 1}/{total})…"])
             try:
                 if status_id:
@@ -442,7 +443,7 @@ class HarisDownloadBot:
                 pass
 
         try:
-            result = dl.selftest(progress=progress)
+            result = dl.selftest(progress=progress, keep_files=True)
         except Exception as exc:
             text = card("🧪 الفحص الذاتي",
                         done + [f"❌ {type(exc).__name__}"])
@@ -451,8 +452,40 @@ class HarisDownloadBot:
             else:
                 self.send(chat_id, text, main_menu_markup())
             return
-        lines = [f"yt-dlp {result['yt_dlp']}"] + [
-            entry_line(entry) for entry in result["results"]]
+        # Send every downloaded file to the admin chat itself —
+        # a selftest that only reports sizes is no proof.
+        send_errors = {}
+        for entry in result["results"]:
+            path = entry.get("path")
+            if entry.get("download") != "ok" or not path:
+                continue
+            meta = entry.get("meta") or {}
+            label = entry.get("label") or entry["platform"]
+            caption = (
+                f"🧪 فحص ذاتي — {label}\n"
+                f"🎬 {dl.dims_text(entry)} · "
+                f"📦 {dl.fmt_size(entry['file_bytes'])}"
+                + (f"\n📥 {meta['title'][:100]}"
+                   if meta.get("title") else ""))
+            try:
+                dl.send_file(self.token, chat_id, path,
+                             meta.get("send_kind") or "video",
+                             caption=caption,
+                             duration=meta.get("duration"))
+            except Exception as exc:
+                send_errors[label] = str(exc)[:160]
+            finally:
+                dl.cleanup_workdir(entry.get("workdir"))
+        lines = [f"yt-dlp {result['yt_dlp']}"]
+        for entry in result["results"]:
+            label = entry.get("label") or entry["platform"]
+            if label in send_errors:
+                lines.append(
+                    f"⚠️ {label}: نزّل "
+                    f"{dl.fmt_size(entry['file_bytes'])} لكن فشل "
+                    f"الإرسال: {send_errors[label]}")
+            else:
+                lines.append(entry_line(entry))
         text = card("🧪 نتيجة الفحص الذاتي", lines)
         if status_id:
             self.edit(chat_id, status_id, text, main_menu_markup())
