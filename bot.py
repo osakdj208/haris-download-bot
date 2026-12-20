@@ -93,9 +93,18 @@ def card(title, lines):
 
 
 def kb(rows):
-    return {"inline_keyboard": [
-        [{"text": text, "callback_data": data} for text, data in row]
-        for row in rows]}
+    """Inline keyboard; a data value starting with http becomes a
+    URL button, anything else a callback button."""
+    keyboard = []
+    for row in rows:
+        buttons = []
+        for text, data in row:
+            if isinstance(data, str) and data.startswith("http"):
+                buttons.append({"text": text, "url": data})
+            else:
+                buttons.append({"text": text, "callback_data": data})
+        keyboard.append(buttons)
+    return {"inline_keyboard": keyboard}
 
 
 def main_menu_markup():
@@ -159,6 +168,42 @@ SECTION_CARDS = {
 }
 
 
+
+PLATFORM_ICONS = {
+    "youtube": "▶️", "tiktok": "🎵", "instagram": "📸",
+    "facebook": "📘", "x": "𝕏", "vimeo": "🎥",
+    "dailymotion": "📺", "soundcloud": "🎧", "twitch": "🟣",
+    "reddit": "🟠",
+}
+
+KIND_ICONS = {
+    "story": "🔥", "highlight": "❄️", "reel": "🎬", "post": "🖼️",
+    "album": "🧩", "video": "🎬", "audio": "🎵", "profile": "👤",
+    "playlist": "📋", "live": "🔴", "clip": "🎬", "other": "🔗",
+}
+
+
+def search_lines(link, info=None):
+    """«نتيجة البحث» lines detected from the URL itself, enriched
+    with probed uploader/duration when available. Nothing invented:
+    account shown only when the URL (or probe) carries it."""
+    icon = PLATFORM_ICONS.get(link.get("platform"), "🌐")
+    lines = [f"{icon} المنصة: {link['platform_ar']}"]
+    username = link.get("username")
+    if not username and info and info.get("uploader"):
+        username = info["uploader"][:60]
+    if username:
+        shown = username if username.startswith(("r/", "@")) \
+            else f"@{username}"
+        lines.append(f"👤 الحساب: {shown}")
+    kind_ar = link.get("kind_ar") or "محتوى"
+    if info and info.get("is_album"):
+        kind_ar = "ألبوم/كاروسيل"
+    lines.append(f"{KIND_ICONS.get(link.get('kind'), '🔗')} "
+                 f"النوع: {kind_ar}")
+    return lines
+
+
 class HarisDownloadBot:
     def __init__(self, token, admin_id=None, store=None, queue=None):
         self.token = token
@@ -168,6 +213,7 @@ class HarisDownloadBot:
             os.path.join(data_dir, "haris-download.sqlite"))
         self.queue = queue or dl.FairQueue()
         self.sessions = {}
+        self.link_sessions = {}     # sid -> pending account-card link
         self.clip_states = {}       # (chat_id, user_id) -> sid
         self.pending_retry = {}     # sid -> option
         self.bot_id = None
@@ -389,26 +435,56 @@ class HarisDownloadBot:
                       "جرّب غدًا.")
             return
         self.store.bump("requests")
+        # Instagram story/highlight/profile: account search card with
+        # contextual buttons first; probing starts on button press.
+        if link["platform"] == "instagram" and link.get("kind") in (
+                "story", "highlight", "profile"):
+            sid = uuid.uuid4().hex[:8]
+            self.link_sessions[sid] = {
+                "chat_id": chat_id, "user_id": user_id,
+                "link": link, "created": time.time()}
+            text, markup = self.account_card(sid, link)
+            self.send(chat_id, text, markup, reply_to=reply_to)
+            return
+        # Everything else: instant «نتيجة البحث» card from the URL,
+        # then the deep probe edits it into the download card.
         status = self.send(
             chat_id,
-            card("🔎 جارٍ فحص الرابط", [
-                f"🌐 {link['platform_ar']}",
-                "⏳ أجلب الجودات والأحجام الحقيقية…",
-                progress_bar(10)]),
+            card("🔎 نتيجة البحث", search_lines(link) + [
+                DIVIDER, "⏳ جارٍ فحص الرابط وجلب الجودات "
+                "والأحجام الحقيقية…", progress_bar(10)]),
             reply_to=reply_to)
-        status_id = (status or {}).get("message_id")
+        self.enqueue_probe(chat_id, user_id, link,
+                           (status or {}).get("message_id"))
 
+    def account_card(self, sid, link):
+        """Instagram account search card (story/highlight/profile)."""
+        lines = search_lines(link) + [
+            DIVIDER, "اختر ما تود تحميله 👇"]
+        rows = [
+            [("🔥 الستوريات", f"ig:{sid}:stories")],
+            [("❄️ الهايلايت", f"ig:{sid}:highlight"),
+             ("📸 معلومات المستخدم", f"ig:{sid}:info")],
+            [("🎬 الريلز", f"ig:{sid}:reels"),
+             ("🖼️ المنشورات", f"ig:{sid}:posts")],
+            [("🏠 الرئيسية", "menu:home"),
+             ("❌ إغلاق", f"ig:{sid}:close")],
+        ]
+        return card("🔎 نتيجة البحث", lines), kb(rows)
+
+    def enqueue_probe(self, chat_id, user_id, link, status_id):
         def job(job_obj):
             self.probe_job(chat_id, user_id, link, status_id, job_obj)
 
         job_obj, position = self.queue.enqueue(user_id, job, "probe")
         if job_obj is None:
-            self.edit(chat_id, status_id, self.queue_full_text(position))
+            self.edit(chat_id, status_id,
+                      self.queue_full_text(position))
             return
         self.attach_cancel(
             chat_id, status_id, job_obj, position,
-            card("🔎 جارٍ فحص الرابط",
-                 [f"🌐 {link['platform_ar']}", progress_bar(10)]))
+            card("🔎 نتيجة البحث", search_lines(link) + [
+                DIVIDER, "⏳ جارٍ فحص الرابط…", progress_bar(10)]))
 
     def queue_full_text(self, reason):
         if reason == "per_user":
@@ -434,17 +510,25 @@ class HarisDownloadBot:
             info = dl.probe(link["url"], link["platform"])
         except dl.LinkRefused as exc:
             self.store.bump("failures")
+            reason = str(exc)
+            if link.get("kind") in ("story", "highlight") and \
+                    "تسجيل دخول" in reason:
+                reason = ("🔒 إنستغرام صدّ هذا الستوري بجدار "
+                          "تسجيل الدخول، وبوتي لا يسجّل دخولًا "
+                          "ولا يستخدم كوكيز — فلا أستطيع جلبه. "
+                          "جرّب رابط ريلز أو منشور عام.")
             self.edit(chat_id, status_id,
-                      card("❌ تعذّر فحص الرابط", [str(exc)]),
+                      card("🔎 نتيجة البحث", search_lines(link) + [
+                          DIVIDER, reason]),
                       main_menu_markup())
             return
         except Exception as exc:
             self.store.bump("failures")
             print("probe error:", type(exc).__name__, exc)
             self.edit(chat_id, status_id,
-                      card("❌ تعذّر فحص الرابط",
-                           [dl.friendly_error(
-                               exc, link["platform_ar"])]),
+                      card("🔎 نتيجة البحث", search_lines(link) + [
+                          DIVIDER,
+                          dl.friendly_error(exc, link["platform_ar"])]),
                       main_menu_markup())
             self.notify_admin(f"فشل فحص رابط {link['platform_ar']}: "
                               f"{type(exc).__name__}")
@@ -469,14 +553,11 @@ class HarisDownloadBot:
     # ---------------------------------------------------------- card
     def options_card(self, sid, session):
         info, link = session["info"], session["link"]
-        lines = [f"🎬 {info['title'][:120]}", DIVIDER]
-        meta = []
-        if info.get("uploader"):
-            meta.append(f"👤 {info['uploader'][:60]}")
+        lines = search_lines(link, info)
+        lines.append(f"🎬 {info['title'][:120]}")
         if info.get("duration"):
-            meta.append(f"⏱️ {dl.fmt_duration(info['duration'])}")
-        meta.append(f"🌐 {link['platform_ar']}")
-        lines.append(" · ".join(meta))
+            lines.append(f"⏱️ المدة: {dl.fmt_duration(info['duration'])}")
+        lines += [DIVIDER, "اختر ما تود تحميله 👇"]
         rows = []
         if info.get("is_album"):
             lines += ["",
@@ -498,7 +579,7 @@ class HarisDownloadBot:
                          ("💬 الترجمات", f"dl:{sid}:subs")])
             rows.append([("🏠 الرئيسية", "menu:home"),
                          ("❌ إغلاق البطاقة", f"dl:{sid}:close")])
-            return card("📥 بطاقة التنزيل", lines), kb(rows)
+            return card("🔎 نتيجة البحث", lines), kb(rows)
         if session.get("clip"):
             start, end = session["clip"]
             lines.append(f"✂️ القصّ مفعّل: {dl.fmt_duration(start)}–"
@@ -506,7 +587,7 @@ class HarisDownloadBot:
                          "اختيارك التالي.")
         if session["options"]:
             best = dl.best_fitting_option(session["options"])
-            lines += ["", "🎚️ اختر الجودة — الأحجام من بيانات "
+            lines += ["", "🎚️ الجودات والأحجام الحقيقية من بيانات "
                       "الرابط نفسه:"]
             if best:
                 rows.append([(
@@ -533,7 +614,7 @@ class HarisDownloadBot:
                      ("🗜️ ضغط أقل من 49MB", f"dl:{sid}:comp49")])
         rows.append([("🏠 الرئيسية", "menu:home"),
                      ("❌ إغلاق البطاقة", f"dl:{sid}:close")])
-        return card("📥 بطاقة التنزيل", lines), kb(rows)
+        return card("🔎 نتيجة البحث", lines), kb(rows)
 
     # ---------------------------------------------------------- callbacks
     def handle_callback(self, callback):
@@ -583,6 +664,107 @@ class HarisDownloadBot:
                 callback_id,
                 "🛑 أُلغي الطلب." if ok else
                 "الطلب انتهى أو ليس طلبك.")
+            return
+        if data.startswith("ig:"):
+            parts = data.split(":")
+            if len(parts) != 3:
+                self.answer_callback(callback_id)
+                return
+            sid, action = parts[1], parts[2]
+            pending = self.link_sessions.get(sid)
+            if not pending or pending["chat_id"] != chat_id:
+                self.answer_callback(
+                    callback_id,
+                    "⌛ انتهت صلاحية البطاقة — أرسل الرابط من جديد.",
+                    alert=True)
+                return
+            if pending["user_id"] != user_id:
+                self.answer_callback(
+                    callback_id, "هذه البطاقة لصاحب الرابط فقط.",
+                    alert=True)
+                return
+            self.answer_callback(callback_id)
+            link = pending["link"]
+            username = link.get("username")
+            account_url = link.get("account_url") or (
+                f"https://www.instagram.com/{username}/"
+                if username else "https://www.instagram.com/")
+            back_rows = [[("🔙 رجوع للبطاقة", f"ig:{sid}:back"),
+                          ("🏠 الرئيسية", "menu:home")]]
+            if action == "close":
+                self.link_sessions.pop(sid, None)
+                self.edit(chat_id, message_id,
+                          card("❌ أُغلقت البطاقة",
+                               ["الصق رابطًا جديدًا متى شئت 👇"]),
+                          main_menu_markup())
+            elif action == "back":
+                text, markup = self.account_card(sid, link)
+                self.edit(chat_id, message_id, text, markup)
+            elif action == "stories":
+                # Real public attempt; a login wall gets an honest
+                # short card from probe_job, never a workaround.
+                story_link = dict(link)
+                if link.get("kind") == "profile" and username:
+                    story_link["url"] = (
+                        "https://www.instagram.com/stories/"
+                        f"{username}/")
+                    story_link["kind"] = "story"
+                    story_link["kind_ar"] = "ستوري"
+                self.edit(chat_id, message_id,
+                          card("🔎 نتيجة البحث",
+                               search_lines(story_link) + [
+                                   DIVIDER,
+                                   "⏳ أحاول جلب الستوري العام…",
+                                   progress_bar(10)]))
+                self.enqueue_probe(chat_id, user_id, story_link,
+                                   message_id)
+            elif action == "highlight":
+                if link.get("kind") == "highlight":
+                    self.edit(chat_id, message_id,
+                              card("🔎 نتيجة البحث",
+                                   search_lines(link) + [
+                                       DIVIDER,
+                                       "⏳ أحاول جلب الهايلايت العام…",
+                                       progress_bar(10)]))
+                    self.enqueue_probe(chat_id, user_id, link,
+                                       message_id)
+                else:
+                    self.edit(chat_id, message_id,
+                              card("❄️ الهايلايت", [
+                                  "الهايلايت يُجلب من رابطه المباشر "
+                                  "فقط — افتح الحساب، اضغط "
+                                  "الهايلايت، وانسخ رابطه وأرسله "
+                                  "لي هنا.",
+                                  "", "بلا تسجيل دخول ولا كوكيز، "
+                                  "كما دائمًا."]),
+                              kb([[("📸 فتح الحساب", account_url)]] +
+                                 back_rows))
+            elif action == "info":
+                lines = search_lines(link) + [DIVIDER]
+                if username:
+                    lines.append(f"🔗 instagram.com/{username}")
+                lines += ["", "هذه كل المعلومات العامة القابلة "
+                          "للقياس من الرابط نفسه — لا أختلق "
+                          "أرقام متابعين ولا أجلب ما خلف جدار "
+                          "الدخول."]
+                self.edit(chat_id, message_id,
+                          card("📸 معلومات المستخدم", lines),
+                          kb([[("📸 فتح الحساب في إنستغرام",
+                                account_url)]] + back_rows))
+            elif action in ("reels", "posts"):
+                label = "الريلز" if action == "reels" else "المنشورات"
+                icon = "🎬" if action == "reels" else "🖼️"
+                target = account_url + (
+                    "reels/" if action == "reels" else "")
+                self.edit(chat_id, message_id,
+                          card(f"{icon} {label}", [
+                              f"لا أجلب قائمة {label} الحساب بلا "
+                              "تسجيل دخول — افتحها في إنستغرام، "
+                              f"ثم انسخ رابط أي {'ريلز' if action == 'reels' else 'منشور'} "
+                              "بعينه وأرسله لي، وسأنزّله فورًا "
+                              "بجوداته الحقيقية."]),
+                          kb([[(f"{icon} فتح {label} الحساب",
+                                target)]] + back_rows))
             return
         parts = data.split(":")
         if len(parts) != 3 or parts[0] != "dl":
