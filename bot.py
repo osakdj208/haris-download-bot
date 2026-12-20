@@ -366,6 +366,16 @@ class HarisDownloadBot:
         if command == "/stats":
             self.send_stats(chat_id, user_id)
             return
+        if command == "/selftest":
+            if not self.admin_id or user_id != self.admin_id:
+                self.send(chat_id, "🔒 الفحص الذاتي للأدمن فقط.")
+                return
+            self.send(chat_id, card("🧪 الفحص الذاتي", [
+                "⏳ أفحص وأنزّل فعليًا من شبكة الخادم: ريلز "
+                "إنستغرام، ستوري، تيك توك، يوتيوب…"]))
+            threading.Thread(target=self.selftest_job,
+                             args=(chat_id,), daemon=True).start()
+            return
         # Clip range awaited for this user?
         state_key = (chat_id, user_id)
         sid = self.clip_states.get(state_key)
@@ -396,6 +406,29 @@ class HarisDownloadBot:
                           f"🌐 {dl.PLATFORM_LIST_AR}",
                           "", "أو اختر قسمًا من القائمة 👇"]),
                       main_menu_markup())
+
+    def selftest_job(self, chat_id):
+        try:
+            result = dl.selftest()
+        except Exception as exc:
+            self.send(chat_id, card("🧪 الفحص الذاتي",
+                                    [f"❌ {type(exc).__name__}"]))
+            return
+        lines = [f"yt-dlp {result['yt_dlp']}"]
+        for entry in result["results"]:
+            if entry.get("download") == "ok":
+                lines.append(
+                    f"✅ {entry['platform']}: نزّل "
+                    f"{entry['width']}×{entry['height']} · "
+                    f"{dl.fmt_size(entry['file_bytes'])}")
+            elif entry.get("probe") == "ok":
+                lines.append(f"⚠️ {entry['platform']}: فحص ناجح، "
+                             f"تنزيل: {entry.get('download')}")
+            else:
+                lines.append(f"❌ {entry['platform']}: "
+                             f"{entry.get('error', '')[:160]}")
+        self.send(chat_id, card("🧪 نتيجة الفحص الذاتي", lines),
+                  main_menu_markup())
 
     def send_stats(self, chat_id, user_id):
         if not self.admin_id or user_id != self.admin_id:
