@@ -382,12 +382,13 @@ class TestSelftestAndWebhook(unittest.TestCase):
         import time as _time
         original = dl.selftest
 
-        def fake_selftest(progress=None, per_case_timeout=90):
-            entry = {"platform": "tiktok", "probe": "fail",
-                     "error": "boom"}
+        def fake_selftest(progress=None, per_case_timeout=90,
+                          keep_files=False):
+            entry = {"platform": "tiktok", "label": "تيك توك",
+                     "probe": "fail", "error": "boom"}
             if progress:
-                progress(0, 1, "tiktok", None)
-                progress(0, 1, "tiktok", entry)
+                progress(0, 1, "تيك توك", None)
+                progress(0, 1, "تيك توك", entry)
             return {"yt_dlp": "test", "results": [entry]}
 
         dl.selftest = fake_selftest
@@ -403,9 +404,49 @@ class TestSelftestAndWebhook(unittest.TestCase):
         self.assertTrue(any("جارٍ الفحص" in t for t in texts))
         edits = [p.get("text", "") for m, p in self.bot.calls
                  if m == "editMessageText"]
-        self.assertTrue(any("جارٍ فحص tiktok" in t for t in edits))
+        self.assertTrue(any("جارٍ فحص تيك توك" in t for t in edits))
         self.assertTrue(any("نتيجة الفحص الذاتي" in t and
-                            "❌ tiktok" in t for t in edits))
+                            "❌ تيك توك" in t for t in edits))
+
+    def test_selftest_sends_files_no_none_dims(self):
+        import os as _os
+        import time as _time
+        path = _os.path.join(self.td.name, "clip.mp4")
+        with open(path, "wb") as fh:
+            fh.write(b"x" * 2048)
+        entry = {"platform": "instagram", "label": "ريلز إنستغرام",
+                 "probe": "ok", "download": "ok", "path": path,
+                 "workdir": self.td.name, "file_bytes": 2048,
+                 "width": None, "height": None,
+                 "meta": {"title": "ريلز", "send_kind": "video",
+                          "duration": 12}}
+        original = dl.selftest
+        original_send = dl.send_file
+        sent = []
+        dl.selftest = lambda progress=None, per_case_timeout=90, \
+            keep_files=False: {"yt_dlp": "test", "results": [entry]}
+        dl.send_file = lambda token, chat_id, p, kind, caption=None, \
+            duration=None: sent.append((chat_id, p, kind, caption))
+        try:
+            self.bot.handle_message({
+                "chat": {"id": 10, "type": "private"},
+                "from": {"id": 964567764}, "text": "/selftest",
+                "message_id": 1})
+            _time.sleep(0.3)
+        finally:
+            dl.selftest = original
+            dl.send_file = original_send
+        self.assertEqual(len(sent), 1)
+        chat_id, sent_path, kind, caption = sent[0]
+        self.assertEqual(chat_id, 10)
+        self.assertEqual(kind, "video")
+        self.assertIn("ريلز إنستغرام", caption)
+        self.assertIn("الدقة غير معلنة", caption)
+        self.assertNotIn("None", caption)
+        edits = [p.get("text", "") for m, p in self.bot.calls
+                 if m == "editMessageText"]
+        self.assertTrue(any("نزّل وأُرسل إليك" in t
+                            and "None" not in t for t in edits))
 
     def test_selftest_non_admin_refused(self):
         self.bot.handle_message({
@@ -419,8 +460,10 @@ class TestSelftestAndWebhook(unittest.TestCase):
         import time as _time
         original_cases = dl._SELFTEST_CASES
         original_case = dl._selftest_case
-        dl._SELFTEST_CASES = [("slow", "https://example.invalid/")]
-        dl._selftest_case = lambda p, u: _time.sleep(2)
+        dl._SELFTEST_CASES = [("slow", "بطيء",
+                               "https://example.invalid/")]
+        dl._selftest_case = lambda p, l, u, keep_files=False: \
+            _time.sleep(2)
         dl._selftest_cache.update(at=0.0, result=None)
         events = []
         try:
