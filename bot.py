@@ -30,45 +30,131 @@ import downloader as dl
 SESSION_TTL = 1800
 DAILY_MAX = int(os.environ.get("DOWNLOAD_DAILY_MAX", "50"))
 
+FRAME_TOP = "╔══════════════════════╗"
+FRAME_BOT = "╚══════════════════════╝"
+DIVIDER = "─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─"
+
 START_TEXT = (
-    "📥 أهلًا بك في بوت هاريس للتنزيل\n\n"
-    "الصق رابطًا عامًا واحدًا وسأعرض لك الجودات والأحجام الحقيقية "
-    "قبل أي تنزيل، ثم تختار: أفضل جودة، فيديو، ملف أصلي، MP3، "
-    "رسالة صوتية، صورة غلاف، إطارات، GIF، ترجمات، قصّ من–إلى، "
-    "أو ضغط ذكي.\n\n"
-    f"المنصات: {dl.PLATFORM_LIST_AR}.\n"
-    "الألبوم/الكاروسيل يصلك كاملًا حتى 10 فيديوهات، والرابط "
-    "المكرر يرجع فورًا من الذاكرة البرقية.\n\n"
-    "روابط عامة فقط: لا حسابات خاصة، ولا أطلب كلمة مرور أو كوكيز "
-    "أبدًا. حدّ الإرسال 49MB ومدة المقطع حتى 60 دقيقة.\n"
-    "في المجموعات: امنشنّي مع الرابط أو ردّ على رسالتي.\n"
-    "اكتب /help للتفاصيل.")
+    f"{FRAME_TOP}\n"
+    "   📥  بوت هاريس للتنزيل  📥\n"
+    f"{FRAME_BOT}\n\n"
+    "✨ أهلًا بك! الصق رابطًا عامًا واحدًا، وسأعرض لك بطاقة "
+    "أنيقة بالجودات والأحجام الحقيقية قبل أي تنزيل.\n\n"
+    "🎬 فيديو  ·  🎵 صوت  ·  🧩 ألبوم  ·  💬 ترجمة\n"
+    "🖼️ غلاف  ·  🎞️ إطارات  ·  🎠 GIF  ·  ✂️ قصّ  ·  🗜️ ضغط\n\n"
+    f"{DIVIDER}\n"
+    "▶️ يوتيوب   🎵 تيك توك   📸 إنستغرام\n"
+    "📘 فيسبوك   𝕏 إكس   🎥 Vimeo\n"
+    "🎧 SoundCloud   🟣 Twitch   🟠 Reddit\n"
+    f"{DIVIDER}\n"
+    "⚡ الرابط المكرر يرجع فورًا من الذاكرة البرقية.\n"
+    "🔒 روابط عامة فقط — لا كلمة مرور ولا كوكيز أبدًا.\n"
+    "📦 حدّ الإرسال 49MB · المدة حتى 60 دقيقة.\n\n"
+    "👇 اختر من القائمة أو الصق الرابط مباشرة:")
 
 HELP_TEXT = (
-    "📥 كيف يعمل البوت؟\n\n"
-    "1) الصق رابط منشور عام (لا يحتاج أمرًا).\n"
-    "2) أفحص الرابط وأعرض بطاقة: العنوان، القناة، المدة، "
+    f"{FRAME_TOP}\n"
+    "   ❓  كيف يعمل البوت؟  ❓\n"
+    f"{FRAME_BOT}\n\n"
+    "1️⃣ الصق رابط منشور عام (لا يحتاج أمرًا).\n"
+    "2️⃣ أفحصه وأعرض بطاقة: العنوان، القناة، المدة، "
     "الجودات بأحجامها الحقيقية.\n"
-    "3) اختر بضغطة واحدة، ويصلك الملف مع تقدم التنزيل وزر إلغاء.\n\n"
-    "الأزرار: ⭐ أفضل جودة تناسب حد الإرسال، 🎬 جودات محددة، "
-    "📁 ملف أصلي، 🎵 MP3، 🎙️ رسالة صوتية OGG، 🖼️ غلاف، "
-    "🎞️ إطارات، 🎠 GIF قصير (أول 10 ثوانٍ أو قصّك)، "
-    "💬 ترجمات عربية/إنجليزية إن نُشرت علنًا، ✂️ قصّ من–إلى، "
-    "🗜️ ضغط لأقل من 25 أو 49MB.\n\n"
-    "الألبومات: زر «الألبوم كاملًا» أو اختر عنصرًا بعينه.\n"
-    "الذاكرة البرقية: الرابط نفسه بالاختيار نفسه يصلك فورًا.\n"
-    "الوضع المضمّن: اكتب اسم البوت ثم الرابط في أي محادثة؛ "
-    "إن كان الفيديو في الذاكرة أرسلته فورًا.\n\n"
-    "حدود صادقة: روابط عامة فقط بلا تسجيل دخول أو كوكيز، "
-    "البث المباشر والقوائم الطويلة مرفوضة، حد الإرسال 49MB "
-    "(حد تيليجرام للبوتات 50MB)، والمدة حتى 60 دقيقة.\n"
+    "3️⃣ اختر بضغطة واحدة، ويصلك الملف مع شريط تقدم وزر إلغاء.\n\n"
+    f"{DIVIDER}\n"
+    "⭐ أفضل جودة   🎬 جودات محددة   📁 ملف أصلي\n"
+    "🎵 MP3   🎙️ رسالة صوتية   🖼️ غلاف\n"
+    "🎞️ إطارات   🎠 GIF   💬 ترجمات علنية\n"
+    "✂️ قصّ من–إلى   🗜️ ضغط 25/49MB\n"
+    f"{DIVIDER}\n"
+    "🧩 الألبوم كاملًا حتى 10 فيديوهات أو عنصر بعينه.\n"
+    "⚡ الذاكرة البرقية: الرابط نفسه يصلك فورًا.\n"
+    "👥 في المجموعات: امنشنّي مع الرابط أو ردّ على رسالتي.\n\n"
+    "🔒 حدود صادقة: روابط عامة فقط بلا دخول أو كوكيز، "
+    "البث المباشر والقوائم الطويلة مرفوضة، حد الإرسال 49MB، "
+    "والمدة حتى 60 دقيقة.\n"
     "نزّل فقط ما لك حق حفظه.")
+
+
+def progress_bar(percent, width=14):
+    """Visual Unicode progress bar, e.g. ██████░░░░░░ 42%."""
+    try:
+        percent = max(0, min(100, int(percent)))
+    except (TypeError, ValueError):
+        percent = 0
+    filled = round(width * percent / 100)
+    return f"{'█' * filled}{'░' * (width - filled)} {percent}%"
+
+
+def card(title, lines):
+    body = "\n".join(lines)
+    return f"{FRAME_TOP}\n   {title}\n{FRAME_BOT}\n\n{body}"
 
 
 def kb(rows):
     return {"inline_keyboard": [
         [{"text": text, "callback_data": data} for text, data in row]
         for row in rows]}
+
+
+def main_menu_markup():
+    """Elegant two-per-row main menu (Telegram buttons cannot be
+    coloured; elegance comes from layout, icons and cards)."""
+    return kb([
+        [("🎬 تنزيل فيديو", "menu:video"),
+         ("🎵 تنزيل صوت", "menu:audio")],
+        [("🧩 ألبوم / كاروسيل", "menu:album"),
+         ("💬 ترجمة مصاحبة", "menu:subs")],
+        [("🌐 المنصات المدعومة", "menu:platforms"),
+         ("❓ المساعدة", "menu:help")],
+        [("📊 إحصاءاتي", "menu:stats"),
+         ("⚙️ الإعدادات والحدود", "menu:limits")],
+    ])
+
+
+def back_home_markup():
+    return kb([[("🔙 رجوع", "menu:home"),
+                ("🏠 الرئيسية", "menu:home")]])
+
+
+SECTION_CARDS = {
+    "video": ("🎬 تنزيل فيديو", [
+        "الصق رابط الفيديو العام الآن، وسأعرض بطاقة الجودات "
+        "والأحجام الحقيقية.",
+        "⭐ أفضل جودة تناسب الإرسال بضغطة واحدة، أو اختر "
+        "جودة بعينها، أو ملفًا أصليًا كمستند.",
+        "", "👇 الصق الرابط هنا مباشرة."]),
+    "audio": ("🎵 تنزيل صوت", [
+        "الصق رابط المقطع العام، ثم اختر من البطاقة:",
+        "🎵 MP3 بجودة 192k أو 320k",
+        "🎙️ رسالة صوتية OGG تصل كفويس نوت",
+        "", "👇 الصق الرابط هنا مباشرة."]),
+    "album": ("🧩 ألبوم / كاروسيل", [
+        "الصق رابط الألبوم أو الكاروسيل العام، وسأعرض:",
+        "🧩 الألبوم كاملًا حتى 10 فيديوهات دفعة واحدة",
+        "🎬 أو اختيار عنصر واحد بعينه",
+        "", "👇 الصق الرابط هنا مباشرة."]),
+    "subs": ("💬 ترجمة مصاحبة", [
+        "الصق رابط الفيديو العام، ثم اضغط «الترجمات» في البطاقة.",
+        "💬 تصلك الترجمات العربية/الإنجليزية المنشورة علنًا "
+        "كملفات جاهزة، إن وُجدت.",
+        "", "👇 الصق الرابط هنا مباشرة."]),
+    "platforms": ("🌐 المنصات المدعومة", [
+        "▶️ يوتيوب والشورتس",
+        "🎵 تيك توك",
+        "📸 إنستغرام (ريلز ومنشورات عامة)",
+        "📘 فيسبوك العام",
+        "𝕏 إكس",
+        "🎥 Vimeo · 📺 Dailymotion",
+        "🎧 SoundCloud · 🟣 Twitch clips · 🟠 Reddit",
+        "", "🔒 روابط عامة فقط — لا حسابات خاصة ولا تسجيل دخول."]),
+    "limits": ("⚙️ الإعدادات والحدود", [
+        "📦 حدّ إرسال تيليجرام للبوتات: 49MB",
+        "⏱️ مدة المقطع: حتى 60 دقيقة",
+        "🧩 الألبوم: حتى 10 فيديوهات",
+        "⚡ طابور متوازٍ عادل مع زر إلغاء وشريط تقدم",
+        "🔒 بلا كوكيز ولا كلمة مرور ولا محتوى خاص أبدًا",
+        "", "نزّل فقط ما لك حق حفظه."]),
+}
 
 
 class HarisDownloadBot:
@@ -81,6 +167,7 @@ class HarisDownloadBot:
         self.queue = queue or dl.FairQueue()
         self.sessions = {}
         self.clip_states = {}       # (chat_id, user_id) -> sid
+        self.pending_retry = {}     # sid -> option
         self.bot_id = None
         self.username = None
         self._admin_last_notify = 0.0
@@ -219,9 +306,11 @@ class HarisDownloadBot:
         if is_group and not self.addressed_in_group(message):
             return
         command = text.split()[0].split("@")[0].lower() if text else ""
-        if command in ("/start", "/help"):
-            self.send(chat_id,
-                      START_TEXT if command == "/start" else HELP_TEXT)
+        if command in ("/start", "/menu"):
+            self.send(chat_id, START_TEXT, main_menu_markup())
+            return
+        if command == "/help":
+            self.send(chat_id, HELP_TEXT, back_home_markup())
             return
         if command == "/stats":
             self.send_stats(chat_id, user_id)
@@ -251,26 +340,34 @@ class HarisDownloadBot:
             return
         if not is_group:
             self.send(chat_id,
-                      "📥 الصق رابطًا عامًا واحدًا من: "
-                      f"{dl.PLATFORM_LIST_AR}.\n"
-                      "أو اكتب /help لشرح الأزرار.")
+                      card("📥 بوت هاريس للتنزيل", [
+                          "الصق رابطًا عامًا واحدًا من:",
+                          f"🌐 {dl.PLATFORM_LIST_AR}",
+                          "", "أو اختر قسمًا من القائمة 👇"]),
+                      main_menu_markup())
 
     def send_stats(self, chat_id, user_id):
         if not self.admin_id or user_id != self.admin_id:
-            self.send(chat_id, "📊 الإحصاءات للأدمن فقط.")
+            used = self.store.user_today(user_id)
+            self.send(chat_id, card("📊 إحصاءاتي", [
+                f"⬇️ تنزيلاتك اليوم: {used} من {DAILY_MAX}",
+                f"🎯 المتبقي اليوم: {max(0, DAILY_MAX - used)}",
+                "", "⚡ الرابط المكرر يرجع فورًا من الذاكرة."]),
+                back_home_markup())
             return
         s = self.store.stats()
         q = self.queue.snapshot()
-        self.send(chat_id, (
-            "📊 إحصاءات بوت التنزيل\n"
-            f"طلبات روابط: {s['requests']}\n"
-            f"تنزيلات مكتملة: {s['downloads']}\n"
-            f"إصابات الذاكرة البرقية: {s['cache_hits']}\n"
-            f"أخطاء/رفض: {s['failures']}\n"
-            f"حجم مرسل: {dl.fmt_size(s['bytes_sent'])}\n"
-            f"عناصر في الذاكرة: {s['cache_entries']}\n"
-            f"الطابور الآن: يعمل {q['running']} · ينتظر "
-            f"{q['pending']} · عمال {q['workers']}"))
+        self.send(chat_id, card("📊 إحصاءات بوت التنزيل", [
+            f"🔗 طلبات روابط: {s['requests']}",
+            f"✅ تنزيلات مكتملة: {s['downloads']}",
+            f"⚡ إصابات الذاكرة البرقية: {s['cache_hits']}",
+            f"❌ أخطاء/رفض: {s['failures']}",
+            f"📦 حجم مرسل: {dl.fmt_size(s['bytes_sent'])}",
+            f"🗄️ عناصر في الذاكرة: {s['cache_entries']}",
+            DIVIDER,
+            f"⏳ الطابور: يعمل {q['running']} · ينتظر "
+            f"{q['pending']} · عمال {q['workers']}"]),
+            back_home_markup())
 
     # ---------------------------------------------------------- link flow
     def start_link(self, chat_id, user_id, raw, reply_to=None):
@@ -292,8 +389,10 @@ class HarisDownloadBot:
         self.store.bump("requests")
         status = self.send(
             chat_id,
-            f"🔎 جارٍ فحص رابط {link['platform_ar']} وجلب الجودات "
-            "والأحجام الحقيقية…",
+            card("🔎 جارٍ فحص الرابط", [
+                f"🌐 {link['platform_ar']}",
+                "⏳ أجلب الجودات والأحجام الحقيقية…",
+                progress_bar(10)]),
             reply_to=reply_to)
         status_id = (status or {}).get("message_id")
 
@@ -304,8 +403,10 @@ class HarisDownloadBot:
         if job_obj is None:
             self.edit(chat_id, status_id, self.queue_full_text(position))
             return
-        self.attach_cancel(chat_id, status_id, job_obj, position,
-                           f"🔎 فحص رابط {link['platform_ar']}…")
+        self.attach_cancel(
+            chat_id, status_id, job_obj, position,
+            card("🔎 جارٍ فحص الرابط",
+                 [f"🌐 {link['platform_ar']}", progress_bar(10)]))
 
     def queue_full_text(self, reason):
         if reason == "per_user":
@@ -331,13 +432,18 @@ class HarisDownloadBot:
             info = dl.probe(link["url"], link["platform"])
         except dl.LinkRefused as exc:
             self.store.bump("failures")
-            self.edit(chat_id, status_id, str(exc))
+            self.edit(chat_id, status_id,
+                      card("❌ تعذّر فحص الرابط", [str(exc)]),
+                      main_menu_markup())
             return
         except Exception as exc:
             self.store.bump("failures")
             print("probe error:", type(exc).__name__, exc)
             self.edit(chat_id, status_id,
-                      dl.friendly_error(exc, link["platform_ar"]))
+                      card("❌ تعذّر فحص الرابط",
+                           [dl.friendly_error(
+                               exc, link["platform_ar"])]),
+                      main_menu_markup())
             self.notify_admin(f"فشل فحص رابط {link['platform_ar']}: "
                               f"{type(exc).__name__}")
             return
@@ -361,19 +467,20 @@ class HarisDownloadBot:
     # ---------------------------------------------------------- card
     def options_card(self, sid, session):
         info, link = session["info"], session["link"]
-        lines = [f"📥 {link['platform_ar']} — {info['title'][:120]}"]
+        lines = [f"🎬 {info['title'][:120]}", DIVIDER]
         meta = []
         if info.get("uploader"):
             meta.append(f"👤 {info['uploader'][:60]}")
         if info.get("duration"):
             meta.append(f"⏱️ {dl.fmt_duration(info['duration'])}")
-        if meta:
-            lines.append(" · ".join(meta))
+        meta.append(f"🌐 {link['platform_ar']}")
+        lines.append(" · ".join(meta))
         rows = []
         if info.get("is_album"):
-            lines.append(
-                f"🧩 ألبوم/كاروسيل: {info['entry_count']} فيديوهات — "
-                "نزّلها كلها كألبوم واحد أو اختر عنصرًا بعينه:")
+            lines += ["",
+                      f"🧩 ألبوم/كاروسيل: {info['entry_count']} "
+                      "فيديوهات — نزّلها كلها كألبوم واحد أو "
+                      "اختر عنصرًا بعينه:"]
             rows.append([(f"🧩 الألبوم كاملًا "
                           f"({info['entry_count']} فيديوهات)",
                           f"dl:{sid}:album")])
@@ -387,7 +494,9 @@ class HarisDownloadBot:
                 rows.append(item_row)
             rows.append([("🖼️ صورة الغلاف", f"dl:{sid}:thumb"),
                          ("💬 الترجمات", f"dl:{sid}:subs")])
-            return "\n".join(lines), kb(rows)
+            rows.append([("🏠 الرئيسية", "menu:home"),
+                         ("❌ إغلاق البطاقة", f"dl:{sid}:close")])
+            return card("📥 بطاقة التنزيل", lines), kb(rows)
         if session.get("clip"):
             start, end = session["clip"]
             lines.append(f"✂️ القصّ مفعّل: {dl.fmt_duration(start)}–"
@@ -395,31 +504,34 @@ class HarisDownloadBot:
                          "اختيارك التالي.")
         if session["options"]:
             best = dl.best_fitting_option(session["options"])
-            lines.append("اختر الجودة (أحجام من بيانات الرابط نفسه، "
-                         "والدمج بلا إعادة ضغط):")
+            lines += ["", "🎚️ اختر الجودة — الأحجام من بيانات "
+                      "الرابط نفسه:"]
             if best:
                 rows.append([(
-                    f"⭐ أفضل جودة تناسب الإرسال "
-                    f"({best['height']}p — {dl.fmt_size(best['size'])})",
+                    f"⭐ أفضل جودة ({best['height']}p — "
+                    f"{dl.fmt_size(best['size'])})",
                     f"dl:{sid}:best")])
-            for i, opt in enumerate(session["options"]):
-                rows.append([(opt["label"], f"dl:{sid}:q{i}")])
-            rows.append([("📁 ملف أصلي (أعلى جودة كمستند)",
-                          f"dl:{sid}:file")])
+            quality = [(opt["label"], f"dl:{sid}:q{i}")
+                       for i, opt in enumerate(session["options"])]
+            for i in range(0, len(quality), 2):
+                rows.append(quality[i:i + 2])
+            rows.append([("📁 ملف أصلي كمستند", f"dl:{sid}:file")])
         else:
-            lines.append("لا توجد بثوث فيديو معلنة لهذا الرابط — "
-                         "جرّب الصوت أو الغلاف:")
+            lines += ["", "لا توجد بثوث فيديو معلنة لهذا الرابط — "
+                      "جرّب الصوت أو الغلاف:"]
         rows.append([("🎵 MP3 ‏192k", f"dl:{sid}:mp3_192"),
-                     ("🎵 MP3 ‏320k", f"dl:{sid}:mp3_320"),
-                     ("🎙️ رسالة صوتية", f"dl:{sid}:ogg")])
-        rows.append([("🖼️ صورة الغلاف", f"dl:{sid}:thumb"),
-                     ("🎞️ إطارات", f"dl:{sid}:frames"),
+                     ("🎵 MP3 ‏320k", f"dl:{sid}:mp3_320")])
+        rows.append([("🎙️ رسالة صوتية", f"dl:{sid}:ogg"),
+                     ("🖼️ صورة الغلاف", f"dl:{sid}:thumb")])
+        rows.append([("🎞️ إطارات", f"dl:{sid}:frames"),
                      ("🎠 GIF قصير", f"dl:{sid}:gif")])
         rows.append([("💬 الترجمات", f"dl:{sid}:subs"),
                      ("✂️ قصّ من–إلى", f"dl:{sid}:clip")])
-        rows.append([("🗜️ ضغط لأقل من 25MB", f"dl:{sid}:comp25"),
-                     ("🗜️ ضغط لأقل من 49MB", f"dl:{sid}:comp49")])
-        return "\n".join(lines), kb(rows)
+        rows.append([("🗜️ ضغط أقل من 25MB", f"dl:{sid}:comp25"),
+                     ("🗜️ ضغط أقل من 49MB", f"dl:{sid}:comp49")])
+        rows.append([("🏠 الرئيسية", "menu:home"),
+                     ("❌ إغلاق البطاقة", f"dl:{sid}:close")])
+        return card("📥 بطاقة التنزيل", lines), kb(rows)
 
     # ---------------------------------------------------------- callbacks
     def handle_callback(self, callback):
@@ -428,6 +540,38 @@ class HarisDownloadBot:
         message = callback.get("message") or {}
         chat_id = (message.get("chat") or {}).get("id")
         callback_id = callback.get("id")
+        message_id = message.get("message_id")
+        if data.startswith("menu:"):
+            section = data.split(":", 1)[1]
+            self.answer_callback(callback_id)
+            if section == "home":
+                self.edit(chat_id, message_id, START_TEXT,
+                          main_menu_markup())
+            elif section == "help":
+                self.edit(chat_id, message_id, HELP_TEXT,
+                          back_home_markup())
+            elif section == "stats":
+                self.send_stats(chat_id, user_id)
+            elif section in SECTION_CARDS:
+                title, lines = SECTION_CARDS[section]
+                self.edit(chat_id, message_id, card(title, lines),
+                          back_home_markup())
+            return
+        if data.startswith("retry:"):
+            sid = data.split(":", 1)[1]
+            session = self.sessions.get(sid)
+            option = self.pending_retry.get(sid)
+            if not session or session["chat_id"] != chat_id \
+                    or session["user_id"] != user_id or not option:
+                self.answer_callback(
+                    callback_id,
+                    "⌛ انتهت صلاحية البطاقة — أرسل الرابط من جديد.",
+                    alert=True)
+                return
+            self.answer_callback(callback_id, "🔁 إعادة المحاولة…")
+            self.enqueue_download(chat_id, user_id, session, option,
+                                  sid=sid)
+            return
         if data.startswith("cancel:"):
             job_id = data.split(":", 1)[1]
             is_admin = self.admin_id and user_id == self.admin_id
@@ -456,12 +600,21 @@ class HarisDownloadBot:
                 alert=True)
             return
         self.answer_callback(callback_id)
+        if action == "close":
+            self.sessions.pop(sid, None)
+            self.edit(chat_id, message.get("message_id"),
+                      card("❌ أُغلقت البطاقة",
+                           ["الصق رابطًا جديدًا متى شئت 👇"]),
+                      main_menu_markup())
+            return
         if action == "clip":
             self.clip_states[(chat_id, user_id)] = sid
-            self.send(chat_id,
-                      "✂️ أرسل مدى القصّ بصيغة بداية-نهاية، "
-                      "مثال: 2:10-2:40\nثم اختر الجودة أو MP3 أو "
-                      "GIF أو الضغط من البطاقة التالية.")
+            self.send(chat_id, card("✂️ قصّ من–إلى", [
+                "أرسل مدى القصّ بصيغة بداية-نهاية:",
+                "مثال: 2:10-2:40",
+                "",
+                "ثم اختر الجودة أو MP3 أو GIF أو الضغط "
+                "من البطاقة التالية."]), back_home_markup())
             return
         option = self.action_option(session, action)
         if option is None:
@@ -475,7 +628,8 @@ class HarisDownloadBot:
             self.offer_oversize_alternatives(chat_id, sid, session,
                                              option)
             return
-        self.enqueue_download(chat_id, user_id, session, option)
+        self.enqueue_download(chat_id, user_id, session, option,
+                              sid=sid)
 
     def action_option(self, session, action):
         options = session["options"]
@@ -531,10 +685,10 @@ class HarisDownloadBot:
         lower = dl.oversize_alternatives(session["options"],
                                          option.get("height"))
         rows = []
-        text = (f"📦 هذه الجودة حجمها التقريبي "
-                f"{dl.fmt_size(option['size'])}، أكبر من حدّ إرسال "
-                f"تيليجرام للبوتات ({dl.MAX_SEND_MB:.0f}MB)، فلن "
-                "أرسل ما سيفشل. اختر بديلًا:")
+        text = card("📦 جودة أكبر من حدّ الإرسال", [
+            f"حجم هذه الجودة التقريبي: {dl.fmt_size(option['size'])}",
+            f"حدّ إرسال تيليجرام للبوتات: {dl.MAX_SEND_MB:.0f}MB",
+            "لن أرسل ما سيفشل — اختر بديلًا أنيقًا 👇"])
         if lower:
             idx = session["options"].index(lower)
             rows.append([(f"🎬 جودة أقل تناسب الإرسال "
@@ -544,10 +698,12 @@ class HarisDownloadBot:
         rows.append([("🗜️ ضغط ذكي لأقل من 49MB",
                       f"dl:{sid}:comp49"),
                      ("🗜️ ضغط لأقل من 25MB", f"dl:{sid}:comp25")])
+        rows.append([("🏠 الرئيسية", "menu:home")])
         self.send(chat_id, text, kb(rows))
 
     # ---------------------------------------------------------- download
-    def enqueue_download(self, chat_id, user_id, session, option):
+    def enqueue_download(self, chat_id, user_id, session, option,
+                         sid=None):
         unavailable = self.unavailable_text()
         if unavailable:
             self.send(chat_id, unavailable)
@@ -562,15 +718,16 @@ class HarisDownloadBot:
         cached = self.store.cache_get(key)
         if cached and self.resend_cached(chat_id, cached, session, key):
             self.store.bump("cache_hits")
-            self.send(chat_id, "⚡ أُرسل فورًا من الذاكرة البرقية "
-                               "دون إعادة تنزيل.")
+            self.send(chat_id, card("⚡ من الذاكرة البرقية", [
+                "أُرسل فورًا دون إعادة تنزيل."]), main_menu_markup())
             return
-        status = self.send(chat_id, "⬇️ جارٍ تجهيز التنزيل…")
+        status = self.send(chat_id, card("⬇️ جارٍ التنزيل",
+                                [progress_bar(0)]))
         status_id = (status or {}).get("message_id")
 
         def job(job_obj):
             self.download_job(chat_id, user_id, session, option, key,
-                              status_id, job_obj)
+                              status_id, job_obj, sid=sid)
 
         job_obj, position = self.queue.enqueue(
             user_id, job, option.get("kind", "video"))
@@ -578,8 +735,9 @@ class HarisDownloadBot:
             self.edit(chat_id, status_id,
                       self.queue_full_text(position))
             return
-        self.attach_cancel(chat_id, status_id, job_obj, position,
-                           "⬇️ جارٍ التنزيل بأعلى جودة متاحة…")
+        self.attach_cancel(
+            chat_id, status_id, job_obj, position,
+            card("⬇️ جارٍ التنزيل", [progress_bar(0)]))
 
     def resend_cached(self, chat_id, cached, session, key=None):
         """Instant resend from the file_id cache. False = stale id."""
@@ -618,7 +776,7 @@ class HarisDownloadBot:
             return False
 
     def download_job(self, chat_id, user_id, session, option, key,
-                     status_id, job_obj):
+                     status_id, job_obj, sid=None):
         link = session["link"]
         workdir = dl.make_workdir()
         last_percent = {"value": -1}
@@ -629,7 +787,9 @@ class HarisDownloadBot:
                 try:
                     self.edit(
                         chat_id, status_id,
-                        f"⬇️ جارٍ التنزيل… {percent}%",
+                        card("⬇️ جارٍ التنزيل",
+                             [progress_bar(percent),
+                              "⏳ لحظات ويصلك الملف…"]),
                         kb([[("🛑 إلغاء الطلب",
                               f"cancel:{job_obj.id}")]]))
                 except Exception:
@@ -651,7 +811,9 @@ class HarisDownloadBot:
             caption = dl.build_caption(
                 meta, link["platform_ar"], clip=option.get("clip"))
             send_kind = meta["send_kind"]
-            self.edit(chat_id, status_id, "⬆️ جارٍ الإرسال…")
+            self.edit(chat_id, status_id,
+                      card("⬆️ جارٍ الإرسال",
+                           [progress_bar(100)]))
             if send_kind == "video_album":
                 result = dl.send_media_group(
                     self.token, chat_id, paths, "video", caption)
@@ -677,19 +839,34 @@ class HarisDownloadBot:
             self.store.bump("bytes_sent", int(meta.get("size") or 0))
             self.store.user_bump(user_id)
             self.edit(chat_id, status_id,
-                      "✅ تم. الرابط نفسه بالاختيار نفسه سيصلك فورًا "
-                      "من الذاكرة البرقية في المرة القادمة.")
+                      card("✅ تم بنجاح", [
+                          "⚡ الرابط نفسه بالاختيار نفسه سيصلك "
+                          "فورًا من الذاكرة البرقية في المرة القادمة.",
+                          "", "الصق رابطًا آخر أو اختر من القائمة 👇"]),
+                      main_menu_markup())
         except dl.JobCancelled:
-            self.edit(chat_id, status_id, "🛑 أُلغي التنزيل.")
+            self.edit(chat_id, status_id,
+                      card("🛑 أُلغي التنزيل",
+                           ["الصق رابطًا جديدًا متى شئت 👇"]),
+                      main_menu_markup())
         except dl.LinkRefused as exc:
             self.store.bump("failures")
-            self.edit(chat_id, status_id, str(exc))
+            self.edit(chat_id, status_id,
+                      card("❌ تعذّر التنزيل", [str(exc)]),
+                      main_menu_markup())
         except Exception as exc:
             self.store.bump("failures")
             print("download error:", type(exc).__name__, exc)
+            if sid:
+                self.pending_retry[sid] = option
+            rows = []
+            if sid:
+                rows.append([("🔁 إعادة المحاولة", f"retry:{sid}")])
+            rows.append([("🏠 الرئيسية", "menu:home")])
             self.edit(chat_id, status_id,
-                      "❌ تعذّر إتمام التنزيل أو الإرسال الآن — جرّب "
-                      "جودة أقل أو أعد المحاولة بعد قليل.")
+                      card("❌ تعذّر إتمام التنزيل", [
+                          "جرّب جودة أقل أو أعد المحاولة بعد قليل."]),
+                      kb(rows))
             self.notify_admin(f"فشل تنزيل {link['platform_ar']}: "
                               f"{type(exc).__name__}")
         finally:
