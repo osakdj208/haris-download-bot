@@ -406,6 +406,15 @@ class TestTelegramHelpers(unittest.TestCase):
         self.assertIn("قناة", caption)
         self.assertIn("1:35", caption)
         self.assertIn("12.0MB", caption)
+        no_dims = dl.build_caption(
+            {"title": "مقطع", "send_kind": "video",
+             "width": None, "height": None, "size": 3 * MB},
+            "إنستغرام")
+        self.assertIn("الدقة غير معلنة", no_dims)
+        self.assertNotIn("None", no_dims)
+        self.assertEqual(dl.dims_text({"width": 1080,
+                                       "height": 1920}),
+                         "1080×1920")
 
     def test_flood_retry_in_multipart(self):
         import json as json_mod
