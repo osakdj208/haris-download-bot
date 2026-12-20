@@ -907,13 +907,16 @@ def download_media(url, platform, option, workdir, cancel_event=None,
         clip_dur = (clip[1] - clip[0]) if clip else \
             (info.get("duration") or duration)
         path = compress_file(path, target_mb, clip_dur, workdir)
+        _fill_dimensions(meta, path)
         meta.update(send_kind="video", size=_check_sendable(path))
         return path, meta
     if kind == "gif":
         gif = make_gif(path, workdir)
+        _fill_dimensions(meta, gif)
         meta.update(send_kind="animation", size=_check_sendable(gif))
         return gif, meta
     if kind == "frames":
+        _fill_dimensions(meta, path)
         frames = extract_frames(path, workdir, count=5)
         if not frames:
             raise LinkRefused("🎞️ تعذّر استخراج إطارات من هذا "
@@ -923,6 +926,7 @@ def download_media(url, platform, option, workdir, cancel_event=None,
         meta.update(send_kind="photo_album",
                     size=sum(os.path.getsize(f) for f in frames))
         return frames, meta
+    _fill_dimensions(meta, path)
     meta.update(send_kind="file" if kind == "file" else "video",
                 size=_check_sendable(path))
     return path, meta
@@ -1116,6 +1120,28 @@ def probe_dimensions(path):
                 int(float(dur)) if dur else None)
     except Exception:
         return None, None, None
+
+
+def _fill_dimensions(meta, path):
+    """Fill missing width/height/duration from the file itself."""
+    if meta.get("width") and meta.get("height") \
+            and meta.get("duration"):
+        return meta
+    width, height, dur = probe_dimensions(path)
+    if not meta.get("width") and width:
+        meta["width"] = width
+    if not meta.get("height") and height:
+        meta["height"] = height
+    if not meta.get("duration") and dur:
+        meta["duration"] = dur
+    return meta
+
+
+def dims_text(meta):
+    """'1080×1920' or an honest 'الدقة غير معلنة' — never None."""
+    if meta.get("width") and meta.get("height"):
+        return f"{meta['width']}×{meta['height']}"
+    return "الدقة غير معلنة"
 
 
 # ---------------------------------------------------------------- queue
@@ -1593,6 +1619,8 @@ def build_caption(meta, platform_ar, clip=None, extra=None):
         bits.append(f"⏱️ {fmt_duration(meta['duration'])}")
     if meta.get("width") and meta.get("height"):
         bits.append(f"🎬 {meta['width']}×{meta['height']}")
+    elif meta.get("send_kind") in ("video", "file", "animation"):
+        bits.append("🎬 الدقة غير معلنة")
     if meta.get("size"):
         bits.append(f"📦 {fmt_size(meta['size'])}")
     if meta.get("count"):
@@ -1616,18 +1644,21 @@ def cleanup_workdir(path):
 
 # ---------------------------------------------------------------- selftest
 _SELFTEST_CASES = [
-    ("instagram", "https://www.instagram.com/reel/De2t82PPyx9/"),
-    ("instagram", "https://www.instagram.com/stories/x28_w/"),
-    ("tiktok",
+    ("instagram", "ريلز إنستغرام",
+     "https://www.instagram.com/reel/De2t82PPyx9/"),
+    ("instagram", "ستوري إنستغرام",
+     "https://www.instagram.com/stories/x28_w/"),
+    ("tiktok", "تيك توك",
      "https://www.tiktok.com/@official_nct/video/7707217059339750677"),
-    ("youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    ("youtube", "يوتيوب",
+     "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
 ]
 _selftest_cache = {"at": 0.0, "result": None}
 _selftest_lock = threading.Lock()
 
 
-def _selftest_case(platform, url):
-    entry = {"platform": platform, "url": url}
+def _selftest_case(platform, label, url, keep_files=False):
+    entry = {"platform": platform, "label": label, "url": url}
     try:
         info = probe(url, platform)
         options = quality_options(info)
@@ -1639,16 +1670,26 @@ def _selftest_case(platform, url):
                      for o in options])
         best = best_fitting_option(options)
         if best:
-            with tempfile.TemporaryDirectory() as td:
+            workdir = make_workdir()
+            try:
                 path, meta = download_media(
                     url, platform,
                     {"kind": "video", "height": best["height"],
-                     "duration": info["duration"]}, td)
+                     "duration": info["duration"]}, workdir)
+                _fill_dimensions(meta, path)
                 entry.update(
                     download="ok",
                     file_bytes=os.path.getsize(path),
                     width=meta.get("width"),
-                    height=meta.get("height"))
+                    height=meta.get("height"),
+                    meta=meta)
+                if keep_files:
+                    entry.update(path=path, workdir=workdir)
+                else:
+                    cleanup_workdir(workdir)
+            except Exception:
+                cleanup_workdir(workdir)
+                raise
         else:
             entry["download"] = "no fitting option"
     except Exception as exc:
@@ -1656,46 +1697,50 @@ def _selftest_case(platform, url):
     return entry
 
 
-def selftest(progress=None, per_case_timeout=90):
+def selftest(progress=None, per_case_timeout=90, keep_files=False):
     """Fixed public-link proof from THIS host's network: probe +
     real download of the best fitting quality per platform.
-    Cached 6h, single-flight, no user input, no credentials.
-    progress(index, total, platform, entry_or_None) fires before
-    and after every case; a case that exceeds per_case_timeout is
-    reported as timed out instead of hanging the whole command."""
+    With keep_files, downloaded files stay on disk (entry path /
+    workdir) so the caller can SEND them to the admin, then clean
+    up; such runs bypass the cache. Without it, files are deleted
+    and the summary is cached 6h. progress(index, total, label,
+    entry_or_None) fires before and after every case."""
     with _selftest_lock:
         now = time.time()
-        if _selftest_cache["result"] and \
+        if not keep_files and _selftest_cache["result"] and \
                 now - _selftest_cache["at"] < 6 * 3600:
             return _selftest_cache["result"]
         import yt_dlp
         results = []
         total = len(_SELFTEST_CASES)
-        for index, (platform, url) in enumerate(_SELFTEST_CASES):
+        for index, (platform, label, url) in enumerate(
+                _SELFTEST_CASES):
             if progress:
-                progress(index, total, platform, None)
+                progress(index, total, label, None)
             box = {}
 
             def run():
-                box["entry"] = _selftest_case(platform, url)
+                box["entry"] = _selftest_case(
+                    platform, label, url, keep_files=keep_files)
 
             worker = threading.Thread(target=run, daemon=True)
             worker.start()
             worker.join(per_case_timeout)
             if worker.is_alive():
-                entry = {"platform": platform, "url": url,
-                         "probe": "timeout",
+                entry = {"platform": platform, "label": label,
+                         "url": url, "probe": "timeout",
                          "error": f"تجاوز مهلة {per_case_timeout} ثانية"}
             else:
                 entry = box.get("entry") or {
-                    "platform": platform, "url": url,
-                    "probe": "fail", "error": "no result"}
+                    "platform": platform, "label": label,
+                    "url": url, "probe": "fail", "error": "no result"}
             results.append(entry)
             if progress:
-                progress(index, total, platform, entry)
+                progress(index, total, label, entry)
         result = {"yt_dlp": yt_dlp.version.__version__,
                   "at": int(now), "results": results}
-        _selftest_cache.update(at=now, result=result)
-        print("SELFTEST_RESULT",
-              json.dumps(result, ensure_ascii=False), flush=True)
+        if not keep_files:
+            _selftest_cache.update(at=now, result=result)
+            print("SELFTEST_RESULT",
+                  json.dumps(result, ensure_ascii=False), flush=True)
         return result
