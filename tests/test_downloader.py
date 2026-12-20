@@ -67,6 +67,48 @@ class TestAllowlist(unittest.TestCase):
         self.assertEqual(link["platform"], "youtube")
         self.assertNotIn("؟", link["url"])
 
+    def test_classify_kind_and_username_from_url(self):
+        cases = {
+            "https://www.instagram.com/stories/lie3/123":
+                ("story", "ستوري", "lie3"),
+            "https://www.instagram.com/stories/highlights/999/":
+                ("highlight", "هايلايت", None),
+            "https://www.instagram.com/reel/ABC/":
+                ("reel", "ريلز", None),
+            "https://www.instagram.com/p/ABC/":
+                ("post", "منشور", None),
+            "https://www.instagram.com/tv/ABC/":
+                ("video", "فيديو", None),
+            "https://www.instagram.com/some.user/":
+                ("profile", "حساب", "some.user"),
+            "https://www.tiktok.com/@user/video/123":
+                ("video", "فيديو", "user"),
+            "https://www.tiktok.com/@user/photo/123":
+                ("album", "ألبوم صور", "user"),
+            "https://www.youtube.com/shorts/abc":
+                ("reel", "شورتس", None),
+            "https://www.youtube.com/@channel":
+                ("profile", "قناة", "channel"),
+            "https://x.com/user/status/123":
+                ("post", "منشور", "user"),
+            "https://www.facebook.com/reel/123":
+                ("reel", "ريلز", None),
+            "https://soundcloud.com/artist/track":
+                ("audio", "صوت", "artist"),
+            "https://soundcloud.com/artist/sets/mix":
+                ("album", "ألبوم صوتي", "artist"),
+            "https://www.twitch.tv/user/clip/Abc":
+                ("clip", "مقطع", "user"),
+            "https://www.reddit.com/r/x/comments/1/t/":
+                ("post", "منشور", "r/x"),
+        }
+        for url, (kind, kind_ar, username) in cases.items():
+            with self.subTest(url=url):
+                link = dl.validate_url(url)
+                self.assertEqual(link["kind"], kind)
+                self.assertEqual(link["kind_ar"], kind_ar)
+                self.assertEqual(link["username"], username)
+
     def test_extractor_allowlist_never_generic_or_lists(self):
         joined = " ".join(dl.ALLOWED_EXTRACTORS).lower()
         for banned in ("generic", "playlist", "user", "channel",
