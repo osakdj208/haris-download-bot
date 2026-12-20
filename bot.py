@@ -16,6 +16,7 @@ Hard lines: public links only; no cookies, no login, no passwords,
 no private accounts, no DRM bypass — structurally, not by promise.
 Token comes from BOT_TOKEN env only and is never logged.
 """
+import hashlib
 import json
 import os
 import sys
@@ -221,6 +222,7 @@ class HarisDownloadBot:
         self.pending_retry = {}     # sid -> option
         self.bot_id = None
         self.username = None
+        self.webhook_secret = None
         self._admin_last_notify = 0.0
 
     # ---------------------------------------------------------- API
@@ -370,11 +372,14 @@ class HarisDownloadBot:
             if not self.admin_id or user_id != self.admin_id:
                 self.send(chat_id, "🔒 الفحص الذاتي للأدمن فقط.")
                 return
-            self.send(chat_id, card("🧪 الفحص الذاتي", [
-                "⏳ أفحص وأنزّل فعليًا من شبكة الخادم: ريلز "
-                "إنستغرام، ستوري، تيك توك، يوتيوب…"]))
-            threading.Thread(target=self.selftest_job,
-                             args=(chat_id,), daemon=True).start()
+            status = self.send(chat_id, card("🧪 الفحص الذاتي", [
+                "⏳ جارٍ الفحص… أفحص وأنزّل فعليًا من شبكة "
+                "الخادم: ريلز إنستغرام، ستوري، تيك توك، "
+                "يوتيوب. سأحدّث هذه البطاقة مع كل منصة."]))
+            threading.Thread(
+                target=self.selftest_job,
+                args=(chat_id, (status or {}).get("message_id")),
+                daemon=True).start()
             return
         # Clip range awaited for this user?
         state_key = (chat_id, user_id)
@@ -407,28 +412,52 @@ class HarisDownloadBot:
                           "", "أو اختر قسمًا من القائمة 👇"]),
                       main_menu_markup())
 
-    def selftest_job(self, chat_id):
-        try:
-            result = dl.selftest()
-        except Exception as exc:
-            self.send(chat_id, card("🧪 الفحص الذاتي",
-                                    [f"❌ {type(exc).__name__}"]))
-            return
-        lines = [f"yt-dlp {result['yt_dlp']}"]
-        for entry in result["results"]:
+    def selftest_job(self, chat_id, status_id=None):
+        done = []
+
+        def entry_line(entry):
             if entry.get("download") == "ok":
-                lines.append(
-                    f"✅ {entry['platform']}: نزّل "
-                    f"{entry['width']}×{entry['height']} · "
-                    f"{dl.fmt_size(entry['file_bytes'])}")
-            elif entry.get("probe") == "ok":
-                lines.append(f"⚠️ {entry['platform']}: فحص ناجح، "
-                             f"تنزيل: {entry.get('download')}")
+                return (f"✅ {entry['platform']}: نزّل "
+                        f"{entry['width']}×{entry['height']} · "
+                        f"{dl.fmt_size(entry['file_bytes'])}")
+            if entry.get("probe") == "ok":
+                return (f"⚠️ {entry['platform']}: فحص ناجح، "
+                        f"تنزيل: {entry.get('download')}")
+            return (f"❌ {entry['platform']}: "
+                    f"{entry.get('error', '')[:160]}")
+
+        def progress(index, total, platform, entry):
+            if entry is not None:
+                done.append(entry_line(entry))
+                text = card("🧪 الفحص الذاتي", done + [
+                    "", f"⏳ اكتمل {len(done)} من {total}…"])
             else:
-                lines.append(f"❌ {entry['platform']}: "
-                             f"{entry.get('error', '')[:160]}")
-        self.send(chat_id, card("🧪 نتيجة الفحص الذاتي", lines),
-                  main_menu_markup())
+                text = card("🧪 الفحص الذاتي", done + [
+                    "", f"⏳ جارٍ فحص {platform} "
+                    f"({index + 1}/{total})…"])
+            try:
+                if status_id:
+                    self.edit(chat_id, status_id, text)
+            except Exception:
+                pass
+
+        try:
+            result = dl.selftest(progress=progress)
+        except Exception as exc:
+            text = card("🧪 الفحص الذاتي",
+                        done + [f"❌ {type(exc).__name__}"])
+            if status_id:
+                self.edit(chat_id, status_id, text, main_menu_markup())
+            else:
+                self.send(chat_id, text, main_menu_markup())
+            return
+        lines = [f"yt-dlp {result['yt_dlp']}"] + [
+            entry_line(entry) for entry in result["results"]]
+        text = card("🧪 نتيجة الفحص الذاتي", lines)
+        if status_id:
+            self.edit(chat_id, status_id, text, main_menu_markup())
+        else:
+            self.send(chat_id, text, main_menu_markup())
 
     def send_stats(self, chat_id, user_id):
         if not self.admin_id or user_id != self.admin_id:
@@ -1214,6 +1243,28 @@ class HarisDownloadBot:
 def start_health_server(bot, port):
     """Tiny health endpoint so Render web service stays checkable."""
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path.split("?")[0] != "/telegram" or \
+                    not bot.webhook_secret or \
+                    self.headers.get(
+                        "X-Telegram-Bot-Api-Secret-Token") != \
+                    bot.webhook_secret:
+                self.send_response(403)
+                self.end_headers()
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                update = json.loads(
+                    self.rfile.read(length).decode("utf-8"))
+            except Exception:
+                self.send_response(400)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            threading.Thread(target=bot.handle_update,
+                             args=(update,), daemon=True).start()
+
         def do_GET(self):
             if self.path.split("?")[0] == "/selftest":
                 body = json.dumps(dl.selftest(),
@@ -1285,15 +1336,32 @@ def main():
     me = bot.tg("getMe")
     bot.bot_id = me.get("id")
     bot.username = me.get("username")
+    port = int(os.environ.get("PORT", "10000"))
+    external = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
+    if external:
+        # Webhook mode: each Telegram message wakes the sleeping
+        # free service; polling alone stays silent while it sleeps.
+        bot.webhook_secret = hashlib.sha256(
+            token.encode()).hexdigest()[:32]
+        start_health_server(bot, port)
+        bot.tg("setWebhook", url=f"{external}/telegram",
+               secret_token=bot.webhook_secret,
+               allowed_updates=["message", "callback_query",
+                                "inline_query"],
+               drop_pending_updates=False)
+        print(f"haris-download-bot @{bot.username} webhook "
+              f"(health on :{port}, workers={dl.MAX_PARALLEL}, "
+              f"enabled={dl.enabled()})", flush=True)
+        threading.Event().wait()
+        return 0
     try:
         bot.tg("deleteWebhook", drop_pending_updates=False)
     except Exception:
         pass
-    port = int(os.environ.get("PORT", "10000"))
     start_health_server(bot, port)
     print(f"haris-download-bot @{bot.username} polling "
           f"(health on :{port}, workers={dl.MAX_PARALLEL}, "
-          f"enabled={dl.enabled()})")
+          f"enabled={dl.enabled()})", flush=True)
     poll_forever(bot)
     return 0
 
