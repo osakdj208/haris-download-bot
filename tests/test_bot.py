@@ -222,7 +222,10 @@ class TestBotFlow(unittest.TestCase):
         self.bot.handle_message({
             "chat": {"id": 10, "type": "private"},
             "from": {"id": 42}, "text": "/start", "message_id": 1})
-        self.assertIn("╔", self.bot.sent_texts()[-1])
+        self.assertIn(bot_mod.CARD_RULE, self.bot.sent_texts()[-1])
+        for frame_char in "╔╗╚╝═":
+            self.assertNotIn(frame_char, self.bot.sent_texts()[-1])
+            self.assertNotIn(frame_char, bot_mod.card("عنوان", ["نص"]))
         markup = self.bot.calls[-1][1]["reply_markup"]
         rows = markup["inline_keyboard"]
         self.assertTrue(all(len(r) == 2 for r in rows))
