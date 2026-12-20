@@ -111,7 +111,7 @@ class TestBotFlow(unittest.TestCase):
         buttons = [b["text"] for row in markup["inline_keyboard"]
                    for b in row]
         joined = " ".join(buttons)
-        for needle in ("أفضل جودة", "MP3", "رسالة صوتية", "الغلاف",
+        for needle in ("أعلى دقة", "MP3", "رسالة صوتية", "الغلاف",
                        "إطارات", "GIF", "الترجمات", "قصّ", "ضغط",
                        "ملف أصلي"):
             self.assertIn(needle, joined)
@@ -222,7 +222,7 @@ class TestBotFlow(unittest.TestCase):
         self.bot.handle_message({
             "chat": {"id": 10, "type": "private"},
             "from": {"id": 42}, "text": "/start", "message_id": 1})
-        self.assertIn(bot_mod.CARD_RULE, self.bot.sent_texts()[-1])
+        self.assertNotIn("✦", self.bot.sent_texts()[-1])
         for frame_char in "╔╗╚╝═":
             self.assertNotIn(frame_char, self.bot.sent_texts()[-1])
             self.assertNotIn(frame_char, bot_mod.card("عنوان", ["نص"]))
@@ -274,7 +274,7 @@ class TestBotFlow(unittest.TestCase):
         text = self.bot.sent_texts()[-1]
         self.assertIn("نتيجة البحث", text)
         self.assertIn("المنصة: إنستغرام", text)
-        self.assertIn("الحساب: @lie3", text)
+        self.assertIn("الحساب: \u2066@lie3\u2069", text)
         self.assertIn("النوع: ستوري", text)
         self.assertIn("اختر ما تود تحميله", text)
         buttons = self.bot.last_markup_buttons()
@@ -315,8 +315,40 @@ class TestBotFlow(unittest.TestCase):
             "https://www.tiktok.com/@user/video/123")
         lines = "\n".join(bot_mod.search_lines(link))
         self.assertIn("المنصة: تيك توك", lines)
-        self.assertIn("الحساب: @user", lines)
+        self.assertIn("الحساب: \u2066@user\u2069", lines)
         self.assertIn("النوع: فيديو", lines)
+
+    def test_highest_quality_first_with_smart_compress(self):
+        session = make_session(self.bot)  # 1080p oversize, 720 fits
+        text, markup = self.bot.options_card("sid1", session)
+        first = markup["inline_keyboard"][0][0]
+        self.assertIn("⭐ أعلى دقة + ضغط ذكي", first["text"])
+        self.assertIn("1920×1080", first["text"])
+        self.assertEqual(first["callback_data"], "dl:sid1:bestcomp")
+        self.assertIn("أعلى دقة متاحة: 1920×1080", text)
+        self.assertNotIn("✦", text)
+        option = self.bot.action_option(session, "bestcomp")
+        self.assertEqual(option["kind"], "compress")
+        self.assertEqual(option["height"], 1080)
+        self.assertEqual(option["target_mb"], 49)
+
+    def test_story_failure_keeps_contextual_buttons(self):
+        link = dl.validate_url(
+            "https://www.instagram.com/stories/x28_w/123/")
+        self.bot.edit_probe_failure(10, 42, link, 7,
+                                    "🔒 جدار تسجيل الدخول")
+        edited = [p for m, p in self.bot.calls
+                  if m == "editMessageText"][-1]
+        buttons = [b["text"] for row in
+                   edited["reply_markup"]["inline_keyboard"]
+                   for b in row]
+        joined = " ".join(buttons)
+        for needle in ("الستوريات", "الهايلايت", "معلومات المستخدم",
+                       "الريلز", "المنشورات"):
+            self.assertIn(needle, joined)
+        self.assertNotIn("تنزيل فيديو", joined)
+        self.assertIn("\u2066@x28_w\u2069", edited["text"])
+        self.assertNotIn("✦", edited["text"])
 
     def test_close_and_retry_callbacks(self):
         make_session(self.bot)
