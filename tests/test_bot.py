@@ -1,0 +1,223 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import bot as bot_mod
+import downloader as dl
+
+MB = 1024 * 1024
+
+
+class FakeBot(bot_mod.HarisDownloadBot):
+    """Bot with captured Telegram calls; no network."""
+
+    def __init__(self, td, admin_id=999):
+        store = dl.Store(os.path.join(td, "db.sqlite"))
+        super().__init__("TESTTOKEN", admin_id=admin_id, store=store)
+        self.bot_id = 555
+        self.username = "HarisDownloadBot"
+        self.calls = []
+        self._msg_id = 100
+
+    def tg(self, method, **params):
+        self.calls.append((method, params))
+        self._msg_id += 1
+        return {"message_id": self._msg_id}
+
+    def sent_texts(self):
+        return [p.get("text", "") for m, p in self.calls
+                if m == "sendMessage"]
+
+    def last_markup_buttons(self):
+        for method, params in reversed(self.calls):
+            markup = params.get("reply_markup") or {}
+            rows = markup.get("inline_keyboard")
+            if rows:
+                return [b for row in rows for b in row]
+        return []
+
+
+def make_session(bot, album=False):
+    info = {
+        "title": "مقطع تجريبي", "uploader": "قناة", "duration": 100,
+        "formats": [], "thumbnails": [], "thumbnail": None,
+        "entries": [{"id": str(i)} for i in range(3)] if album else [],
+        "entry_count": 3 if album else 1, "is_album": album,
+    }
+    session = {
+        "chat_id": 10, "user_id": 42,
+        "link": {"url": "https://youtu.be/abc", "platform": "youtube",
+                 "platform_ar": "يوتيوب", "host": "youtu.be"},
+        "info": info,
+        "options": [
+            {"height": 1080, "width": 1920, "size": 80 * MB,
+             "fits": False, "label": "🎬 1920×1080 — 80.0MB ⚠️"},
+            {"height": 720, "width": 1280, "size": 30 * MB,
+             "fits": True, "label": "🎬 1280×720 — 30.0MB"},
+        ] if not album else [],
+        "clip": None, "created": 0,
+    }
+    bot.sessions["sid1"] = session
+    return session
+
+
+def callback(data, user_id=42, chat_id=10):
+    return {"id": "cb1", "data": data, "from": {"id": user_id},
+            "message": {"chat": {"id": chat_id}, "message_id": 7}}
+
+
+class TestBotFlow(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.bot = FakeBot(self.td.name)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_start_and_help_arabic(self):
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42}, "text": "/start", "message_id": 1})
+        self.assertIn("بوت هاريس للتنزيل", self.bot.sent_texts()[-1])
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42}, "text": "/help", "message_id": 2})
+        self.assertIn("الذاكرة البرقية", self.bot.sent_texts()[-1])
+
+    def test_group_gating(self):
+        base = {"chat": {"id": -5, "type": "supergroup"},
+                "from": {"id": 42}, "message_id": 1}
+        # no mention -> silence
+        self.bot.handle_message(
+            {**base, "text": "https://youtu.be/abc"})
+        self.assertEqual(self.bot.calls, [])
+        # mention -> handled (probe enqueued; status sent)
+        started = []
+        self.bot.start_link = lambda *a, **k: started.append(a)
+        self.bot.handle_message(
+            {**base, "text": "@HarisDownloadBot https://youtu.be/abc"})
+        self.assertEqual(len(started), 1)
+        # reply to bot -> handled
+        self.bot.handle_message({
+            **base, "text": "https://youtu.be/abc",
+            "reply_to_message": {"from": {"id": 555}}})
+        self.assertEqual(len(started), 2)
+
+    def test_card_buttons_complete(self):
+        session = make_session(self.bot)
+        text, markup = self.bot.options_card("sid1", session)
+        buttons = [b["text"] for row in markup["inline_keyboard"]
+                   for b in row]
+        joined = " ".join(buttons)
+        for needle in ("أفضل جودة", "MP3", "رسالة صوتية", "الغلاف",
+                       "إطارات", "GIF", "الترجمات", "قصّ", "ضغط",
+                       "ملف أصلي"):
+            self.assertIn(needle, joined)
+        self.assertIn("مقطع تجريبي", text)
+
+    def test_album_card_items(self):
+        session = make_session(self.bot, album=True)
+        text, markup = self.bot.options_card("sid1", session)
+        datas = [b["callback_data"]
+                 for row in markup["inline_keyboard"] for b in row]
+        self.assertIn("dl:sid1:album", datas)
+        self.assertIn("dl:sid1:item0", datas)
+        self.assertIn("dl:sid1:item2", datas)
+        self.assertIn("3 فيديوهات", text)
+
+    def test_callback_ownership(self):
+        make_session(self.bot)
+        enqueued = []
+        self.bot.enqueue_download = \
+            lambda *a, **k: enqueued.append(a)
+        self.bot.handle_callback(callback("dl:sid1:best",
+                                          user_id=777))
+        self.assertEqual(enqueued, [])
+        self.bot.handle_callback(callback("dl:sid1:best"))
+        self.assertEqual(len(enqueued), 1)
+        option = enqueued[0][3]
+        self.assertEqual(option["height"], 720)   # best FITTING
+
+    def test_oversize_quality_offers_alternatives(self):
+        make_session(self.bot)
+        enqueued = []
+        self.bot.enqueue_download = \
+            lambda *a, **k: enqueued.append(a)
+        self.bot.handle_callback(callback("dl:sid1:q0"))  # 1080/80MB
+        self.assertEqual(enqueued, [])
+        buttons = self.bot.last_markup_buttons()
+        datas = [b["callback_data"] for b in buttons]
+        self.assertIn("dl:sid1:q1", datas)        # lower quality
+        self.assertIn("dl:sid1:comp49", datas)    # smart compress
+        self.assertIn("أكبر من حدّ إرسال", self.bot.sent_texts()[-1])
+
+    def test_cache_hit_resends_instantly(self):
+        session = make_session(self.bot)
+        option = {"kind": "video", "height": 720}
+        key = dl.cache_key(session["link"]["url"],
+                           dl.option_signature(option))
+        self.bot.store.cache_put(key, "cachedfile", "video", "عنوان")
+        self.bot.enqueue_download(10, 42, session, option)
+        methods = [m for m, _ in self.bot.calls]
+        self.assertIn("sendVideo", methods)
+        self.assertEqual(self.bot.store.counter("cache_hits"), 1)
+
+    def test_clip_state_flow(self):
+        session = make_session(self.bot)
+        self.bot.handle_callback(callback("dl:sid1:clip"))
+        self.assertIn((10, 42), self.bot.clip_states)
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42}, "text": "0:10-0:40",
+            "message_id": 3})
+        self.assertEqual(session["clip"], (10, 40))
+        option = self.bot.action_option(session, "gif")
+        self.assertEqual(option["clip"], (10, 40))
+
+    def test_stats_admin_only(self):
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42}, "text": "/stats", "message_id": 1})
+        self.assertIn("للأدمن فقط", self.bot.sent_texts()[-1])
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 999}, "text": "/stats", "message_id": 2})
+        self.assertIn("إحصاءات", self.bot.sent_texts()[-1])
+
+    def test_daily_limit(self):
+        for _ in range(bot_mod.DAILY_MAX):
+            self.bot.store.user_bump(42)
+        self.assertTrue(self.bot.daily_limit_hit(42))
+        self.assertFalse(self.bot.daily_limit_hit(999))  # admin
+
+    def test_inline_cached_and_fallback(self):
+        session = make_session(self.bot)
+        option = {"kind": "video", "height": 720}
+        key = dl.cache_key(session["link"]["url"],
+                           dl.option_signature(option))
+        self.bot.store.cache_put(key, "inlinefile", "video", "عنوان")
+        self.bot.handle_inline(
+            {"id": "iq1", "query": "https://youtu.be/abc"})
+        method, params = self.bot.calls[-1]
+        self.assertEqual(method, "answerInlineQuery")
+        self.assertEqual(params["results"][0]["type"], "video")
+        self.assertEqual(params["results"][0]["video_file_id"],
+                         "inlinefile")
+        self.bot.handle_inline(
+            {"id": "iq2", "query": "https://youtu.be/unknown"})
+        method, params = self.bot.calls[-1]
+        self.assertEqual(params["results"][0]["type"], "article")
+
+    def test_bad_link_refused_in_flow(self):
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42},
+            "text": "https://evil.example.com/video",
+            "message_id": 1})
+        self.assertIn("خارج المنصات", self.bot.sent_texts()[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()
