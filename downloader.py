@@ -1668,4 +1668,6 @@ def selftest():
         result = {"yt_dlp": yt_dlp.version.__version__,
                   "at": int(now), "results": results}
         _selftest_cache.update(at=now, result=result)
+        print("SELFTEST_RESULT",
+              json.dumps(result, ensure_ascii=False), flush=True)
         return result
