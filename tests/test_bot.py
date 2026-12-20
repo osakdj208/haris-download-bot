@@ -255,13 +255,68 @@ class TestBotFlow(unittest.TestCase):
         self.assertIn("100%", bot_mod.progress_bar(250))
         session = make_session(self.bot)
         text, markup = self.bot.options_card("sid1", session)
-        self.assertIn("بطاقة التنزيل", text)
+        self.assertIn("نتيجة البحث", text)
+        self.assertIn("اختر ما تود تحميله", text)
+        self.assertIn("المنصة: يوتيوب", text)
         self.assertTrue(all(len(r) <= 2
                             for r in markup["inline_keyboard"]))
         datas = [b["callback_data"]
                  for r in markup["inline_keyboard"] for b in r]
         self.assertIn("menu:home", datas)
         self.assertIn("dl:sid1:close", datas)
+
+    def test_instagram_story_search_card_and_buttons(self):
+        self.bot.handle_message({
+            "chat": {"id": 10, "type": "private"},
+            "from": {"id": 42},
+            "text": "https://www.instagram.com/stories/lie3/123",
+            "message_id": 1})
+        text = self.bot.sent_texts()[-1]
+        self.assertIn("نتيجة البحث", text)
+        self.assertIn("المنصة: إنستغرام", text)
+        self.assertIn("الحساب: @lie3", text)
+        self.assertIn("النوع: ستوري", text)
+        self.assertIn("اختر ما تود تحميله", text)
+        buttons = self.bot.last_markup_buttons()
+        labels = [b["text"] for b in buttons]
+        for needle in ("🔥 الستوريات", "❄️ الهايلايت",
+                       "📸 معلومات المستخدم", "🎬 الريلز",
+                       "🖼️ المنشورات"):
+            self.assertIn(needle, labels)
+        # stories button attempts a real probe of the story link
+        probed = []
+        self.bot.enqueue_probe = \
+            lambda *a, **k: probed.append(a)
+        sid = next(iter(self.bot.link_sessions))
+        self.bot.handle_callback(callback(f"ig:{sid}:stories"))
+        self.assertEqual(len(probed), 1)
+        self.assertEqual(probed[0][2]["kind"], "story")
+        # user info: measured facts + open-account URL button only
+        self.bot.handle_callback(callback(f"ig:{sid}:info"))
+        edited = [p for m, p in self.bot.calls
+                  if m == "editMessageText"][-1]
+        self.assertIn("@lie3", edited["text"])
+        urls = [b.get("url") for row in
+                edited["reply_markup"]["inline_keyboard"]
+                for b in row]
+        self.assertIn("https://www.instagram.com/lie3/", urls)
+        # reels: honest card + open reels URL
+        self.bot.handle_callback(callback(f"ig:{sid}:reels"))
+        edited = [p for m, p in self.bot.calls
+                  if m == "editMessageText"][-1]
+        self.assertIn("لا أجلب قائمة", edited["text"])
+        urls = [b.get("url") for row in
+                edited["reply_markup"]["inline_keyboard"]
+                for b in row]
+        self.assertIn("https://www.instagram.com/lie3/reels/", urls)
+
+    def test_search_lines_from_url(self):
+        link = dl.validate_url(
+            "https://www.tiktok.com/@user/video/123")
+        lines = "\n".join(bot_mod.search_lines(link))
+        self.assertIn("المنصة: تيك توك", lines)
+        self.assertIn("الحساب: @user", lines)
+        self.assertIn("النوع: فيديو", lines)
 
     def test_close_and_retry_callbacks(self):
         make_session(self.bot)
